@@ -7,6 +7,7 @@ import { forgetToken } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
 import { openOutputWindow } from './outputWindow'
+import { openGuide } from '@/lib/guide'
 import { isMobileOS } from '@/lib/device'
 import { useHotkeys } from './useHotkeys'
 import { useBackClose } from '@/lib/backClose'
@@ -241,6 +242,7 @@ onBeforeUnmount(() => {
         <tr><td>/</td><td>검색창으로</td></tr>
         <tr><td>Esc</td><td>입력창에서 빠져나오기</td></tr>
       </table>
+      <button class="guide-open" @click.stop="showHelp = false; openGuide()">❔ 전체 사용 안내</button>
     </div>
 
     <div v-if="sheet" class="sheet-backdrop" @click="sheet = null" />
@@ -387,6 +389,7 @@ kbd { margin-left: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; colo
   position: fixed; right: 12px; top: 52px; z-index: 20; padding: 12px 16px; border-radius: 8px;
   background: var(--panel-2); border: 1px solid var(--line); font-size: 13px;
 }
+.help .guide-open { margin-top: 10px; width: 100%; font-size: 14px; }
 .help td:first-child { color: var(--accent); padding-right: 16px; white-space: nowrap; }
 
 /* ── 모바일: 모니터 + 슬라이드 목록 한 줄 스크롤, 검색/선곡/설정은 바텀시트 ── */

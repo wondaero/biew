@@ -12,7 +12,8 @@
  *  - 새 채널·번호로 입장은 대화창.
  * 데이터·동작은 useHome.
  */
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { openGuide, maybeAutoShowGuide } from '@/lib/guide'
 import { session } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import * as api from '@/channel/api'
@@ -112,6 +113,9 @@ const ctlLabel = (c: Card) => (isHost(c) || (c.mine && !mobile) ? '송출' : '�
 const openCtl = (c: Card) => router.push(api.controlPath(c.code) + (!isHost(c) && c.mine && !mobile ? '?as=host' : ''))
 const recent = (c: Card) => !!c.at && Date.now() - new Date(c.at).getTime() < RECENT_MS
 
+// 사용 안내: 처음(또는 안내 버전이 바뀐 뒤) 홈을 열면 자동으로 한 번 — [다시 보지 않기]를 누르면 안 뜸(src/lib/guide.ts)
+onMounted(maybeAutoShowGuide)
+
 // ── 대화창: 새 채널 · 번호로 입장 ──
 const joinOpen = ref(false)
 useBackClose(() => creatingOpen.value, () => { if (!creating.value) creatingOpen.value = false })
@@ -135,6 +139,7 @@ function closeDialogs() { if (!creating.value) creatingOpen.value = false; joinO
         </template>
         <button class="upload" title="이 기기 → DB: 이 기기에서 바꾼 곡 골라 올리기" @click="sync.openUpload()">⬆ 업로드{{ lib.pendingCount.value ? ` ${lib.pendingCount.value}` : '' }}</button>
       </div>
+      <button class="quiet guide-btn" title="사용 안내 다시 보기" @click="openGuide">❔<span class="guide-word"> 사용 안내</span></button>
       <div class="account">
         <template v-if="session">
           <span class="who" title="이 기기에 로그인이 저장돼 있습니다(로그아웃할 때까지)">{{ who }} 로그인됨</span>
@@ -280,6 +285,8 @@ h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
 .songs-st.err { color: var(--pgm); }
 .upload { color: var(--warn); border-color: #5a4a1e; background: #3a3014; }
 .account { display: flex; align-items: center; gap: 8px; padding-left: 20px; border-left: 1px solid var(--line); }
+.guide-btn { margin-left: auto; }
+.songs + .guide-btn { margin-left: 0; }
 .who { font-size: 12px; color: var(--live); white-space: nowrap; }
 button { white-space: nowrap; }
 
@@ -355,6 +362,7 @@ h2 { margin: 0; font-size: 15px; }
   .songs-st { flex: 1 1 100%; order: -1; }
   .songs button { flex: 1 1 140px; }
   .account { padding-left: 0; border-left: 0; }
+  .guide-btn { margin-left: 0; }
   .hd-tools { flex-wrap: wrap; }
   .search { flex: 1 1 100%; max-width: none; margin-right: 0; }
   .hd-tools button { flex: 1 1 120px; padding: 10px; }
@@ -367,6 +375,8 @@ h2 { margin: 0; font-size: 15px; }
   .empty-go { flex-direction: column; justify-self: stretch; }
   .empty-go button { width: 100%; }
 }
+/* 아주 좁은 폰: 안내 버튼은 아이콘만(로그인 상태 글자와 한 줄에) */
+@media (max-width: 420px) { .guide-word { display: none; } }
 /* 폰·좁은 창: 대화창은 전체 화면(입력칸 — 화면 키패드에 가리지 않게), 내용은 위에서부터 */
 @media (max-width: 768px) {
   .hd-dlg { --m-pad-top: 12px; --m-pad-bottom: 16px; align-content: start; overflow-y: auto; }
