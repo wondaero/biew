@@ -100,25 +100,33 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <p>방송실 PC 에서 <span class="k">제어</span> + <b>서브 비밀번호</b> → 서브 → <span class="k primary">송출 창 열기</span>. 서브 PC 의 송출 창도 이 PC 에서 직접 나가 끊겨도 계속됩니다.</p>
           </div>
           <div class="case">
-            <h4>③ 리모컨 담당자가 바뀌었거나 폰을 잃어버렸을 때</h4>
+            <h4>③ 빔은 PC 가 쏘고, 곡 추가·편집은 폰으로</h4>
+            <p>PC 는 켜 둔 채로 두고, 폰에서 <span class="k">제어</span> + <b>서브 비밀번호</b> → 서브. 곡 넣기·장 편집이 바로 PC 빔에도 반영됩니다. 폰에 곡이 없으면 곡 목록 <span class="k">⬇ 다운로드</span>(로그인 필요)로 먼저 받으세요.</p>
+          </div>
+          <div class="case">
+            <h4>④ 빔(PC)이 여러 대일 때</h4>
+            <p>각 PC 에서 같은 채널 <span class="k">제어</span> + 리모컨(또는 서브) 비밀번호 → <span class="k primary">송출 창 열기</span>. 모두 같은 화면이 나가고 어느 기기에서 넘겨도 함께 넘어갑니다. 인터넷이 끊기면 <b>메인·서브 PC 는 계속</b>, 리모컨 PC 는 마지막 장에서 멈춥니다 — 빔 PC 는 서브로 들어가는 게 안전합니다.</p>
+          </div>
+          <div class="case">
+            <h4>⑤ 리모컨 담당자가 바뀌었거나 폰을 잃어버렸을 때</h4>
             <p>메인에서 <span class="k">📡 채널</span> → <b>🔑 비밀번호 관리</b> → 리모컨 비밀번호 바꾸기. 예전 비밀번호로 들어와 있던 기기는 <b>바로 튕깁니다.</b> 보기·서브 비밀번호도 같습니다.</p>
           </div>
           <div class="case">
-            <h4>④ 채널을 만들 때 서브 비밀번호를 안 넣었을 때</h4>
+            <h4>⑥ 채널을 만들 때 서브 비밀번호를 안 넣었을 때</h4>
             <p>그 채널은 서브로 못 들어옵니다. 필요해지면 메인에서 <b>🔑 비밀번호 관리</b> → 서브 비밀번호 <b>만들기</b>.</p>
           </div>
           <div class="case">
-            <h4>⑤ 메인 PC 가 고장 났거나 바꿨을 때</h4>
-            <p>새 PC 에서 <span class="k">제어</span> + 서브 비밀번호로 서브가 된 뒤 <span class="k">📡 채널</span> → <span class="k">이 기기를 메인으로</span>(로그인 필요). 예전 메인은 권한을 잃습니다. <b>서브 비밀번호가 없는 채널은 되찾을 수 없으니</b> 새 채널을 만드세요.</p>
+            <h4>⑦ 메인 PC 가 고장 났거나 바꿨을 때</h4>
+            <p>새 PC 에서 <span class="k">제어</span> + 서브 비밀번호로 서브가 된 뒤 <span class="k">📡 채널</span> → <span class="k">이 기기를 메인으로</span>(로그인 필요). 예전 메인은 권한을 잃습니다. 서브 비밀번호가 없는 채널은 <b>관리자에게 요청</b>하거나 새 채널을 만드세요. 그래서 채널마다 서브 비밀번호를 만들어 두는 것을 권합니다.</p>
           </div>
           <div class="case">
-            <h4>⑥ 인터넷이 끊겼다 다시 연결됐을 때</h4>
+            <h4>⑧ 인터넷이 끊겼다 다시 연결됐을 때</h4>
             <p>끊긴 동안 이 PC 와 다른 기기가 <b>둘 다</b> 바꿨으면 위에 다른 점이 뜹니다 → <span class="k">이 PC 상태로</span> 또는 <span class="k">서버 상태로</span>. 한쪽만 바꿨으면 묻지 않고 맞춥니다.</p>
           </div>
         </template>
         <template v-else-if="cur === 'prep'">
           <ol class="steps">
-            <li><b>곡 받기</b> — 홈 <span class="k">⬇ 곡 다운로드</span>(처음 한 번, 이후엔 바뀐 곡만).</li>
+            <li><b>곡 받기</b> — <template v-if="mobile">곡 목록 <span class="k">⬇ 다운로드</span></template><template v-else>홈 <span class="k">⬇ 곡 다운로드</span></template>(로그인 필요 · 처음 한 번, 이후엔 바뀐 곡만).</li>
             <li><b>선곡</b> — 컨트롤러 <span class="k">🔍 곡 목록</span><template v-if="!mobile">(<kbd>/</kbd>)</template>에서 검색 → <span class="k">+ 선곡</span><template v-if="!mobile"> 또는 <kbd>Enter</kbd></template>. 곡 이름을 누르면 보기·수정입니다. 다 넣었으면 <span class="k">완료</span>.</li>
             <li v-if="!mobile"><b>송출 창</b> — <span class="k primary">송출 창 열기</span> → 빔 모니터에 뜬 창을 <b>한 번 클릭</b>하면 전체화면.</li>
             <li><b>모양</b> — 출력 설정(⚙)에서 글꼴·크기·여백을 고르고 <span class="k">적용</span>. 이름 붙여 보관해 두면 다음에 불러옵니다.</li>
