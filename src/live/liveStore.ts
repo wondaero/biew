@@ -99,6 +99,19 @@ export function adoptState(s: unknown) {
   }
 }
 
+/**
+ * 서버 상태로 바꾸기(인터넷이 끊긴 동안 둘 다 바꿨을 때 [서버 상태로], channel/sync.ts resolveConflict).
+ * version 과 상관없이 내용을 받아 새 version 으로 — 이 PC 의 version 이 더 클 수 있어 adoptState 로는 안 바뀐다.
+ */
+export function takeOverState(s: LiveState) {
+  const n = normalizeLive(JSON.parse(JSON.stringify(s)) as LiveState)
+  commit((st) => {
+    st.setlist = n.setlist; st.itemIndex = n.itemIndex; st.slideIndex = n.slideIndex
+    st.blank = n.blank; st.frozen = n.frozen ?? null; st.style = n.style
+  })
+  preview.value = null
+}
+
 function commit(mutate: (s: LiveState) => void) {
   const code = channelCode.value
   if (role.value !== 'host' || !code || !hub) return // 리모컨·미연결 상태에선 상태를 바꿀 수 없다

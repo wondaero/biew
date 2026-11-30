@@ -4,7 +4,8 @@
  *
  * 호스트(PC): 이 PC 에 저장된 호스트 토큰(live/persistence.ts 의 host 기록)으로 — 로그인 불필요.
  *   - PC 에서 조작하면 화면을 먼저 바꾸고(liveStore.commit) 서버에 올린다(host_set_state).
- *     못 올리면(인터넷 끊김) '서버에 아직 못 올림'(dirty)을 남기고 PC 혼자 계속. 다시 연결되면 PC 기준으로 덮어쓴다(force).
+ *     못 올리면(인터넷 끊김) '서버에 아직 못 올림'(dirty)을 남기고 PC 혼자 계속. 다시 연결되면 서버와 비교해
+ *     이 PC 만 바꿨으면 PC 것을 올리고(force), 다른 기기만 바꿨으면 서버 것을 따르고, 둘 다 바꿨으면 묻는다(hostConflict).
  *   - 리모컨이 서버 상태를 바꾸면 알림이 오는데, 알림 내용은 믿지 않고 서버에서 다시 읽는다(host_join)
  *     — 실시간 주소는 리모컨도 보낼 수 있어 가짜 상태(선곡 교체 등)를 섞을 수 있기 때문.
  * 리모컨(폰): 명령을 서버로(remote_command — 서버가 검사·적용, PC 가 꺼져 있어도 동작).
@@ -17,7 +18,8 @@ import { supabase } from '@/lib/supabase'
 import { session } from '@/lib/auth'
 import { SupabaseRealtimeTransport } from '@/sync/SupabaseRealtimeTransport'
 import type { Command, SyncMessage } from '@/sync/SyncTransport'
-import { isLiveState, normalizeLive, loadHost, saveHost, patchHost, setHostDirty, isHostDirty } from '@/live/persistence'
+import { isLiveState, normalizeLive, loadHost, saveHost, patchHost, setHostDirty, isHostDirty, setHostBase, getHostBase } from '@/live/persistence'
+import { sameContent, describeDiff } from '@shared/stateDiff'
 import * as api from './api'
 import { hostMediaStart, hostMediaStop, hostMediaKick, hostMediaReconnect } from './mediaSync'
 import { bumpMedia } from '@/media/media'
@@ -40,6 +42,7 @@ let view: SupabaseRealtimeTransport | null = null
 let ctl: SupabaseRealtimeTransport | null = null
 let getState: (() => LiveState) | null = null
 let adopt: ((s: unknown) => void) | null = null
+let takeOver: ((s: LiveState) => void) | null = null
 let retryTimer: number | undefined
 let checkTimer: number | undefined
 let fetchTimer: number | undefined
@@ -112,14 +115,41 @@ async function connectHost(retried = false) {
   ctl.subscribe((m) => { if (m.type === 'state') void fetchNow() })
   hostMediaReconnect() // 그림: 서버 목록부터 다시 읽고 빠진 것 올리기(그림이 없으면 아무것도 안 함)
 
-  // 상태 맞추기: 끊긴 동안 PC 혼자 송출했다면 PC 기준(force), 아니면 더 새로운 쪽
+  // 상태 맞추기(2026-11-30 사용자 결정 — 둘 다 바꿨을 때만 묻는다):
+  //  · 끊긴 동안 이 PC 만 바꿈(서버 version 이 마지막으로 맞춘 그대로) → PC 것을 올림
+  //  · 다른 기기만 바꿈(이 PC 는 그대로) → 서버 것을 따라감
+  //  · 둘 다 바꿨는데 내용이 같음 → 그냥 이어서 / 내용이 다름 → hostConflict(컨트롤러 위 알림 줄에서 고름)
   const local = getState?.()
-  if (isHostDirty(code) && local) await push(local, true)
-  else {
+  if (isHostDirty(code) && local) {
+    const srv = isLiveState(j.state) ? normalizeLive(j.state) : null
+    const base = getHostBase(code)
+    // base 가 없으면(이 기능 전 버전에서 끊김) 예전처럼 PC 기준
+    if (!srv || base === null || srv.version <= base || sameContent(local, srv)) await push(local, true)
+    else setConflict(srv, local)
+  } else {
     if (j.state) adopt?.(j.state)
     const now = getState?.()
     if (now && (!j.state || now.version > j.state.version)) await push(now, false)
+    else if (isLiveState(j.state)) setHostBase(code, j.state.version)
   }
+}
+
+/** 끊긴 동안 이 PC 와 다른 기기가 둘 다 바꿈 — 고를 때까지 이 PC 송출은 그대로(서버에 올리지도, 서버 것을 따르지도 않음) */
+export const hostConflict = ref<{ server: LiveState; diffs: string[] } | null>(null)
+function setConflict(server: LiveState, local: LiveState) {
+  hostConflict.value = { server, diffs: describeDiff(local, server) }
+}
+
+/**
+ * 충돌 고르기. local = 이 PC 상태를 서버에 올림 / server = 서버 상태를 이 PC 송출에 반영(그 뒤 새 version 으로 다시 올림 —
+ * 이 PC 의 version 이 더 클 수 있어 출력 창이 옛 version 으로 보고 무시하지 않도록 commit 을 거친다).
+ */
+export function resolveConflict(choice: 'local' | 'server') {
+  const c = hostConflict.value
+  if (!c || !hostCode) return
+  hostConflict.value = null
+  if (choice === 'server') takeOver?.(c.server)
+  else { const s = getState?.(); if (s) void push(s, true) }
 }
 
 /**
@@ -156,7 +186,18 @@ async function fetchNow() {
     if (code !== hostCode) return
     if (j.status === 'ok') {
       if ((j.controlTopic && j.controlTopic !== curCtl) || (j.viewTopic && j.viewTopic !== curView)) { void connectHost(); return }
+      if (hostConflict.value) {
+        // 고르는 동안 다른 기기가 또 바꿨으면 다른 점만 새로(따라가지 않음). 그 사이 같아졌으면 알림을 닫고 이어서
+        const srv = isLiveState(j.state) ? normalizeLive(j.state) : null
+        const local = getState?.()
+        if (srv && local) {
+          if (sameContent(local, srv)) { hostConflict.value = null; void push(local, true) }
+          else setConflict(srv, local)
+        }
+        return
+      }
       if (j.state) adopt?.(j.state)
+      if (isLiveState(j.state) && !isHostDirty(code)) setHostBase(code, j.state.version)
     } else if (j.status === 'token_rejected') void onRejected(code)
     else if (j.status === 'not_found') markDeleted()
   } finally {
@@ -182,6 +223,7 @@ async function push(s: LiveState, force: boolean) {
     if (code !== hostCode) return
     if (st === 'ok') {
       setHostDirty(code, false)
+      setHostBase(code, s.version)
       const msg: SyncMessage = { type: 'state', state: s }
       view?.send(msg); ctl?.send(msg)
     } else if (st === 'stale') {
@@ -193,7 +235,7 @@ async function push(s: LiveState, force: boolean) {
     } else if (st === 'not_found') {
       markDeleted()
     } else {
-      setHostDirty(code, true) // 인터넷 끊김 등 — PC 혼자 계속, 다시 연결되면 PC 기준으로
+      setHostDirty(code, true) // 인터넷 끊김 등 — PC 혼자 계속, 다시 연결되면 서버와 비교(connectHost)
       hostLink.value = 'error'
     }
   } finally {
@@ -210,11 +252,12 @@ const onOffline = () => { if (hostCode) hostLink.value = 'error' }
 // 로그인하면 이 PC 의 호스트 토큰을 새로 받아 다시 연결
 watch(session, (s) => { if (s && hostCode && hostLink.value !== 'live' && !hostDeleted.value) { patchHost(hostCode, { token: hostNeedsLogin.value ? null : loadHost(hostCode)?.token ?? null }); void connectHost() } })
 
-export function startHostSync(code: string, opts: { getState: () => LiveState; adopt: (s: unknown) => void }) {
+export function startHostSync(code: string, opts: { getState: () => LiveState; adopt: (s: unknown) => void; takeOver: (s: LiveState) => void }) {
   stopHostSync()
   hostCode = code
   getState = opts.getState
   adopt = opts.adopt
+  takeOver = opts.takeOver
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
   // 그림 올리기 — 다 올리면 리모컨·보기에 알림(그쪽이 받는다)
@@ -236,7 +279,9 @@ export function publishHost(s: LiveState) {
   const code = hostCode
   if (!code || hostDeleted.value) return
   hostMediaKick() // 선곡에 그림을 넣거나 뺐으면 서버에도
-  setHostDirty(code, true) // 서버 확인 전까지는 '못 올림'(중간에 새로고침돼도 다시 연결 시 PC 기준)
+  setHostDirty(code, true) // 서버 확인 전까지는 '못 올림'(중간에 새로고침돼도 다시 연결 시 서버와 비교)
+  // 충돌을 고르기 전에 이 PC 에서 또 조작했으면 = 지금 진행하는 사람의 손이 우선 → 이 PC 상태로
+  if (hostConflict.value) { hostConflict.value = null; void push(s, true); return }
   void push(s, false)
 }
 
@@ -275,7 +320,8 @@ export function stopHostSync() {
   window.removeEventListener('offline', onOffline)
   hostMediaStop()
   closeHostTransports()
-  hostCode = null; getState = null; adopt = null; queued = null; pushing = false
+  hostCode = null; getState = null; adopt = null; takeOver = null; queued = null; pushing = false
+  hostConflict.value = null
   hostLink.value = 'off'
   hostNeedsLogin.value = false
   hostDeleted.value = false

@@ -144,6 +144,49 @@ try {
   check('다시 연결 → PC 기준으로 서버·보기 맞춤(Dolor C 1/4)', await until(async () => (await viewerCur()) === 'Dolor C|Lorem ipsum dolor', 20000))
   check('경고 사라짐', await until(async () => !(await host.$('.netwarn'))))
 
+  // ── 끊긴 동안 누가 바꿨나에 따라(2026-11-30): 다른 기기만 → 서버 따름 / 둘 다 → 알림 줄에서 고름 ──
+  const goOffline = async () => { await host.setOfflineMode(true); await host.evaluate(() => window.dispatchEvent(new Event('offline'))); await until(() => host.$('.netwarn')) }
+  const goOnline = async () => { await host.setOfflineMode(false); await host.evaluate(() => window.dispatchEvent(new Event('online'))) }
+  // (1) 리모컨만 바꿈 → 묻지 않고 서버 따라감
+  await goOffline()
+  await remote.click('button[title^="다음"]') // 서버: Dolor C 2/4
+  await sleep(800)
+  await goOnline()
+  check('끊긴 동안 리모컨만 바꿈 → 묻지 않고 서버 따라감(Dolor C 2/4)', await until(async () => (await pgm()).includes('Dolor C · 2/4'), 20000))
+  check('그때 충돌 알림 없음', !(await host.$('.conflict')))
+  await until(() => host.$('button.share.live'))
+  // (2) 둘 다 바꿈 → 알림 줄 + 다른 점 → [서버 상태로]
+  await goOffline()
+  await host.bringToFront()
+  await host.click('button[title^="다음"]') // PC: Dolor C 3/4
+  await until(async () => (await pgm()).includes('Dolor C · 3/4'))
+  await remote.click('button[title^="이전"]') // 서버: Dolor C 1/4
+  await sleep(800)
+  await goOnline()
+  check('둘 다 바꿈 → 충돌 알림 줄', await until(() => host.$('.conflict'), 20000))
+  const diffs = await host.$$eval('.conflict .cf-diffs li', (l) => l.map((x) => x.textContent))
+  check('다른 점 = 송출 위치(이 PC 3/4 · 서버 1/4)', diffs.length === 1 && diffs[0].includes('3/4') && diffs[0].includes('1/4'), JSON.stringify(diffs))
+  check('고르기 전엔 이 PC 송출 그대로(3/4)', (await pgm()).includes('Dolor C · 3/4'))
+  check('고르기 전엔 보기도 서버 그대로(1/4)', (await viewerCur()) === 'Dolor C|Lorem ipsum dolor')
+  await host.click('.conflict .cf-btns button:nth-child(2)') // 서버 상태로
+  check('[서버 상태로] → PC 송출 Dolor C 1/4', await until(async () => (await pgm()).includes('Dolor C · 1/4')))
+  check('알림 줄 닫힘', !(await host.$('.conflict')))
+  check('그 뒤 PC ▶ 가 서버·보기로(2/4)', await (async () => { await host.click('button[title^="다음"]'); return until(async () => (await viewerCur()) === 'Dolor C|Sed do eiusmod') })())
+  // (3) 둘 다 바꿈 → 고르지 않고 PC 에서 계속 조작 = 이 PC 상태로
+  await until(() => host.$('button.share.live'))
+  await goOffline()
+  await host.click('button[title^="다음"]') // PC: 3/4
+  await until(async () => (await pgm()).includes('Dolor C · 3/4'))
+  await remote.click('button[title^="이전"]') // 서버: 1/4
+  await sleep(800)
+  await goOnline()
+  check('또 충돌 알림 줄', await until(() => host.$('.conflict'), 20000))
+  await host.bringToFront()
+  await host.click('button[title^="다음"]') // PC: 4/4 → 이 PC 상태로
+  check('고르지 않고 PC 에서 조작 → 알림 닫힘', await until(async () => !(await host.$('.conflict'))))
+  check('서버·보기가 PC 를 따름(Dolor C 4/4)', await until(async () => (await viewerCur()) === 'Dolor C|Duis aute irure'))
+  check('리모컨도 PC 를 따름', await until(async () => (await pgm(remote)).includes('Dolor C · 4/4')))
+
   // ── 리모컨 → 프로젝터(PGM) 반영 시간(실제 브라우저) ──
   {
     // 바뀐 순간을 PC 페이지 안에서 기록(MutationObserver, 같은 PC 시계) — 바깥에서 주기적으로 확인하면 확인 간격만큼 오차가 붙어

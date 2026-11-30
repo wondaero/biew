@@ -14,8 +14,8 @@ import { session, authReady } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import * as api from '@/channel/api'
 import { startHostSync, stopHostSync, publishHost, publishStylePreview, startRemote, stopRemote, sendRemote, remoteRejected } from '@/channel/sync'
-import { openHost, openRemote, closeChannel, adoptState, useLive } from '@/live/liveStore'
-import { loadHost, saveHost, saveVisit } from '@/live/persistence'
+import { openHost, openRemote, closeChannel, adoptState, takeOverState, useLive } from '@/live/liveStore'
+import { loadHost, saveHost, saveVisit, isHostDirty } from '@/live/persistence'
 import ControlView from './ControlView.vue'
 import { setMediaSource } from '@/media/media'
 
@@ -92,8 +92,9 @@ function enterHost(c: string, t: string, serverState: unknown) {
   openHost(c, { publish: publishHost, publishPreview: publishStylePreview })
   // 이 PC 에 없는 그림(다른 PC 가 넣은 것)은 서버에서 큰 그림으로 받아 이 PC 에 저장(출력 창이 읽음)
   setMediaSource({ code: c, kind: 'host', variant: 'full', persist: true })
-  adoptState(serverState)
-  startHostSync(c, { getState: () => JSON.parse(JSON.stringify(live.state)), adopt: adoptState })
+  // 끊긴 동안 이 PC 에서 바꾼 게 있으면(서버에 못 올림) 여기서 서버 것을 따르지 않는다 — 다시 연결될 때 비교해서 맞춤(channel/sync.ts)
+  if (!isHostDirty(c)) adoptState(serverState)
+  startHostSync(c, { getState: () => JSON.parse(JSON.stringify(live.state)), adopt: adoptState, takeOver: takeOverState })
   phase.value = 'ready'
 }
 

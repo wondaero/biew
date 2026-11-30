@@ -102,7 +102,7 @@ export function listHosts(): (HostRecord & { code: string })[] {
 }
 /**
  * 서버에 아직 못 올린 PC 변경이 있는지(인터넷이 끊긴 동안 PC 혼자 송출).
- * 다시 연결되면 PC 기준으로 서버를 덮어쓴다(force). 새로고침해도 잊지 않도록 저장.
+ * 다시 연결되면 서버와 비교 — 서버가 그대로면 PC 것을 올리고(force), 서버도 바뀌었으면 묻는다(channel/sync.ts). 새로고침해도 잊지 않도록 저장.
  */
 export function setHostDirty(code: string, dirty: boolean) {
   try { dirty ? localStorage.setItem(DIRTY + code, '1') : localStorage.removeItem(DIRTY + code) } catch { /* ignore */ }
@@ -110,9 +110,20 @@ export function setHostDirty(code: string, dirty: boolean) {
 export function isHostDirty(code: string): boolean {
   try { return localStorage.getItem(DIRTY + code) === '1' } catch { return false }
 }
+/**
+ * 이 PC 가 마지막으로 서버와 맞췄을 때의 서버 version(올리기 성공·서버 상태 따라가기). 다시 연결될 때 끊긴 동안 서버도
+ * 바뀌었는지(리모컨 등) 판단한다 — 서버 version 이 이보다 크면 다른 기기도 바꾼 것(2026-11-30).
+ */
+const BASE_V = 'biew.hostbase.'
+export function setHostBase(code: string, v: number) {
+  try { localStorage.setItem(BASE_V + code, String(v)) } catch { /* ignore */ }
+}
+export function getHostBase(code: string): number | null {
+  try { const v = Number(localStorage.getItem(BASE_V + code)); return Number.isFinite(v) && v > 0 ? v : null } catch { return null }
+}
 /** 이 기기에서 채널 흔적(호스트 기록 + 선곡) 지우기. 서버의 채널은 그대로 */
 export function forgetChannelLocal(code: string) {
-  try { localStorage.removeItem(HOST + code); localStorage.removeItem(DIRTY + code); localStorage.removeItem(keyOf(code)) } catch { /* ignore */ }
+  try { localStorage.removeItem(HOST + code); localStorage.removeItem(DIRTY + code); localStorage.removeItem(BASE_V + code); localStorage.removeItem(keyOf(code)) } catch { /* ignore */ }
 }
 
 // ── 이 기기에서 들어간 채널(리모컨·보기) ────────────────────────────

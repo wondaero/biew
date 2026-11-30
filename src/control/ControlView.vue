@@ -2,7 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useLive } from '@/live/liveStore'
-import { hostLink, hostNeedsLogin, hostDeleted, remoteLink } from '@/channel/sync'
+import { hostLink, hostNeedsLogin, hostDeleted, remoteLink, hostConflict, resolveConflict } from '@/channel/sync'
 import { forgetToken } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
@@ -49,7 +49,7 @@ const netWarn = computed(() => {
   if (!isHost.value || isLocalMode.value) return null
   if (hostDeleted.value) return '이 채널은 삭제되었습니다 — PC 송출(출력 창)은 계속, 폰·보기는 끊김. 계속 쓰려면 새 채널을 만드세요'
   if (hostNeedsLogin.value) return '인터넷 송출 권한 만료 — 📡 관리에서 로그인하세요 (PC 송출은 계속)'
-  if (hostLink.value === 'error') return '인터넷 끊김 — PC 송출은 계속, 폰·보기는 멈춤 (다시 연결되면 PC 기준으로 맞춤)'
+  if (hostLink.value === 'error') return '인터넷 끊김 — PC 송출은 계속, 폰·보기는 멈춤 (다시 연결되면 서버와 비교해 맞춤)'
   return null
 })
 const link = computed(() => (isHost.value ? hostLink.value : remoteLink.value))
@@ -224,6 +224,17 @@ onBeforeUnmount(() => {
 
     <div v-if="toast" class="toast" @click="toast = null">{{ toast }}</div>
     <p v-if="isHost && outputStale" class="out-stale" role="alert">출력 창이 이전 버전입니다 — 출력 창을 한 번 클릭하고 <b>F5(새로고침)</b> 하세요. 그대로 두면 그림 슬라이드가 글자로 나갈 수 있습니다.</p>
+    <!-- 인터넷이 끊긴 동안 이 PC 와 다른 기기가 둘 다 바꿈(2026-11-30) — 팝업이 아니라 알림 줄: 송출 조작을 막지 않는다.
+         고르기 전에 이 PC 에서 또 조작하면 이 PC 상태로 맞춰진다(sync.ts publishHost) -->
+    <section v-if="isHost && hostConflict" class="conflict" role="alert">
+      <p class="cf-head"><b>인터넷이 끊긴 동안 이 PC 와 다른 기기(리모컨 등)가 둘 다 바꿨습니다.</b> 어느 쪽으로 맞출까요? 고르기 전까지 이 PC 송출은 지금 그대로입니다.</p>
+      <ul class="cf-diffs"><li v-for="d in hostConflict.diffs" :key="d">{{ d }}</li></ul>
+      <div class="cf-btns">
+        <button class="primary" title="이 PC 화면 그대로 서버·폰·보기를 맞춥니다" @click="resolveConflict('local')">이 PC 상태로</button>
+        <button title="다른 기기에서 바꾼 서버 상태로 이 PC 송출을 바꿉니다" @click="resolveConflict('server')">서버 상태로</button>
+        <span class="cf-note">이 PC 에서 그냥 계속 조작하면 이 PC 상태로 맞춰집니다</span>
+      </div>
+    </section>
     <ChannelPopover v-if="isHost && !isLocalMode && showChannel" :code="code" :title="title" @close="showChannel = false" />
     <SwitchToInternet v-if="showSwitch" @close="showSwitch = false" />
     <HistoryDialog v-if="isHost && showHistory" :code="code" @close="showHistory = false" />
@@ -328,6 +339,14 @@ onBeforeUnmount(() => {
 .ch { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 13px; }
 .ch b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 26ch; }
 .ch code, .ch small { color: var(--muted); font-size: 12px; }
+/* 화면 배치(grid)를 흔들지 않게 위에 떠 있는 알림 줄 — 송출 모니터·송출 버튼(PC 위 줄, 폰 맨 아래)은 가리지 않는 자리 */
+.conflict { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 42; width: min(640px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; padding: 10px 12px; border: 1px solid #5a4a1e; border-radius: 8px; background: #2e2614; color: #ffe7a8; font-size: 13px; }
+.conflict .cf-head { margin: 0 0 6px; }
+.conflict .cf-diffs { margin: 0 0 8px; padding-left: 18px; }
+.conflict .cf-diffs li { margin: 2px 0; overflow-wrap: anywhere; }
+.conflict .cf-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.conflict .cf-btns button { font-size: 14px; }
+.conflict .cf-note { font-size: 12px; opacity: .8; }
 .netwarn { font-size: 12px; color: var(--warn); padding: 3px 8px; border: 1px solid #5a4a1e; border-radius: 6px; background: #3a3014; }
 .share.live { border-color: var(--pvw); color: var(--pvw); }
 .share.error { border-color: var(--pgm); }
