@@ -3,7 +3,7 @@
  *   npm run verify:channels
  * .env 필요: SUPABASE_URL, VITE_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
  * 임시 스태프 계정과 임시 채널(Lorem 더미)을 만들고, 끝나면 모두 삭제한다. 가사·실데이터는 건드리지 않는다.
- * 확인: RLS(남의 채널 안 보임), 비밀번호/토큰 흐름, 리모컨 쫓아내기·보기 비밀번호 변경(호스트 유지), 삭제,
+ * 확인: RLS(남의 채널 안 보임), 비밀번호/토큰 흐름, 역할(메인·서브·리모컨·보기 — 20261130000000_roles), 비밀번호 관리(메인만), 삭제(메인 + 로그인),
  *       인터넷 송출 상태(호스트 토큰·상태 올리기·리모컨 명령·서버 실시간 알림), 서버 이동 규칙 = 앱(nav.ts) 대조.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -48,6 +48,7 @@ try {
   check('컨트롤 비밀번호 4자 미만은 거부', !!short.error)
   const noLogin = await rpc(guest, 'create_channel', { p_title: 'Lorem', p_control_password: 'abcd1234' })
   check('비로그인은 채널을 만들 수 없음', !!noLogin.error)
+  check('서브 비밀번호 = 리모컨 비밀번호면 거부', !!(await rpc(owner, 'create_channel', { p_title: 'Lorem', p_control_password: 'same-pass', p_sub_password: 'same-pass' })).error)
 
   const mk = await rpc(owner, 'create_channel', { p_title: 'Lorem ipsum', p_control_password: 'ctl-pass-1', p_view_password: 'view-pass-1' })
   const code = mk.data as string
@@ -77,9 +78,11 @@ try {
   check('비로그인은 channels 를 수정할 수 없음', !guestUpd.error ? (guestUpd.data ?? []).length === 0 : true)
 
   // ── 호스트 topic ──
-  const tp = first<{ control_topic: string; view_topic: string }>((await rpc(owner, 'issue_host_token', { p_code: code })).data)
-  check('소유자는 호스트 주소(topic)를 받음', !!tp?.control_topic && !!tp?.view_topic && tp.control_topic !== tp.view_topic)
-  check('비로그인은 호스트 주소를 못 받음', !!(await rpc(guest, 'issue_host_token', { p_code: code })).error)
+  const tp = first<{ token: string; control_topic: string; view_topic: string }>((await rpc(owner, 'issue_host_token', { p_code: code })).data)
+  check('만든 직후 메인 토큰 + 주소(topic)를 받음', !!tp?.token && !!tp?.control_topic && !!tp?.view_topic && tp.control_topic !== tp.view_topic)
+  check('비로그인은 메인 토큰을 못 받음', !!(await rpc(guest, 'issue_host_token', { p_code: code })).error)
+  check('메인이 있으면 로그인해도 두 번째 메인 불가', !!(await rpc(owner, 'issue_host_token', { p_code: code })).error)
+  const hostTok2 = tp?.token
   check('정리된 옛 DB 객체는 없음(rooms·get_room·channel_topics)', !!(await rpc(owner, 'get_room', { p_code: 'AAAAAA' })).error && !!(await rpc(owner, 'channel_topics', { p_code: code })).error && !!(await admin.from('rooms').select('code').limit(1)).error)
 
   // ── 컨트롤 입장 ──
@@ -153,7 +156,10 @@ try {
   const r2 = await rc({ cmd: 'next' })
   check('리모컨 ▶ → 빈 곡 건너뛰고 다음 곡', r2?.status === 'ok' && r2.state.itemIndex === 2 && r2.state.slideIndex === 0)
   check('범위 밖 점프는 무시(noop)', (await rc({ cmd: 'go', itemIndex: 1, slideIndex: 0 }))?.status === 'noop')
-  check('허용 안 된 명령(freeze·선곡 교체)은 무시', (await rc({ cmd: 'freeze' }))?.status === 'noop' && (await rc({ cmd: 'replace', setlist: [] }))?.status === 'noop')
+  const fz = await rc({ cmd: 'freeze' })
+  check('리모컨 FREEZE → 지금 위치·글 스냅샷', fz?.status === 'ok' && fz.state.frozen?.itemIndex === 2 && fz.state.frozen?.slideIndex === 0 && fz.state.frozen?.text === 'Lorem 2')
+  check('FREEZE 중 또 FREEZE 는 무시(noop) / 해제 ok', (await rc({ cmd: 'freeze' }))?.status === 'noop' && (await rc({ cmd: 'unfreeze' }))?.state?.frozen === null)
+  check('허용 안 된 명령(선곡 교체)은 무시', (await rc({ cmd: 'replace', setlist: [] }))?.status === 'noop')
   check('보기 토큰으로는 리모컨 명령 불가', (await rc({ cmd: 'next' }, vok?.token ?? 'x'))?.status === 'token_rejected')
   // 변경 알림은 변경한 클라이언트가 보낸다(DB 발 공개 알림은 전달되지 않음 — 20261118010000 참고)
   check('호스트는 리모컨이 바꾼 상태를 읽음', ((await hj(hostTok))?.state as LiveState)?.itemIndex === 2)
@@ -186,6 +192,8 @@ try {
   const rnd = (n: number) => { seedN = (seedN * 1103515245 + 12345) & 0x7fffffff; return seedN % n }
   const tsApply = (st: LiveState, cmd: Record<string, unknown>) => {
     if (cmd.cmd === 'blank') return { ...st, blank: !st.blank }
+    if (cmd.cmd === 'freeze') return st.frozen ? null : { ...st, frozen: { itemIndex: st.itemIndex, slideIndex: st.slideIndex, blank: st.blank, text: nav.currentText(st) } }
+    if (cmd.cmd === 'unfreeze') return st.frozen ? { ...st, frozen: null } : null
     let cur: { itemIndex: number; slideIndex: number } | null = null
     if (cmd.cmd === 'go') {
       const i = cmd.itemIndex as number, j = cmd.slideIndex as number
@@ -195,49 +203,94 @@ try {
     else return null
     return cur ? { ...st, ...cur, blank: false } : null
   }
+  // jsonb 는 객체 키 순서를 바꾼다 → 키를 정렬해 비교
+  const sortedJson = (v: unknown): string => (v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${k}:${sortedJson((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v))
   let mismatch = ''
   for (let t = 0; t < 120 && !mismatch; t++) {
     const setlist: SetlistItem[] = Array.from({ length: 1 + rnd(4) }, (_, i) => ({ key: 'k' + i, songId: 's' + i, title: 'L' + i, slides: Array.from({ length: rnd(4) }, (_, j) => 'Lorem ' + j) }))
     // 4번에 1번은 송출 대기(slideIndex -1, 2026-11-25) — 서버는 고치지 않았고 같은 규칙으로 동작해야 한다
     const itemIndex = rnd(setlist.length), slideIndex = rnd(4) === 0 ? -1 : rnd(Math.max(1, setlist[itemIndex]!.slides.length))
-    const st: LiveState = { ...emptyLiveState('pc'), version: 1, setlist, itemIndex, slideIndex, blank: rnd(2) === 1 }
-    const cmds: Record<string, unknown>[] = [{ cmd: 'next' }, { cmd: 'prev' }, { cmd: 'nextSong' }, { cmd: 'prevSong' }, { cmd: 'blank' }, { cmd: 'go', itemIndex: rnd(5) - 1, slideIndex: rnd(5) - 1 }]
+    const frozen = rnd(4) === 0 ? { itemIndex: 0, slideIndex: 0, blank: false, text: 'Lorem 0' } : null
+    const st: LiveState = { ...emptyLiveState('pc'), version: 1, setlist, itemIndex, slideIndex, blank: rnd(2) === 1, frozen }
+    const cmds: Record<string, unknown>[] = [{ cmd: 'next' }, { cmd: 'prev' }, { cmd: 'nextSong' }, { cmd: 'prevSong' }, { cmd: 'blank' }, { cmd: 'freeze' }, { cmd: 'unfreeze' }, { cmd: 'go', itemIndex: rnd(5) - 1, slideIndex: rnd(5) - 1 }]
     const cmd = cmds[rnd(cmds.length)]!
     const exp = tsApply(st, cmd)
     const { data, error } = await admin.rpc('_apply_command', { st, cmd })
     const act = data as LiveState | null
-    const same = exp === null ? act === null : !!act && act.itemIndex === exp.itemIndex && act.slideIndex === exp.slideIndex && act.blank === exp.blank
+    const same = exp === null ? act === null : !!act && act.itemIndex === exp.itemIndex && act.slideIndex === exp.slideIndex && act.blank === exp.blank && sortedJson(act.frozen ?? null) === sortedJson(exp.frozen ?? null)
     if (error || !same) mismatch = `${JSON.stringify(cmd)} @ ${itemIndex}/${slideIndex} lens=${setlist.map((x) => x.slides.length)} → 앱 ${exp ? exp.itemIndex + '/' + exp.slideIndex : 'null'} / 서버 ${act ? act.itemIndex + '/' + act.slideIndex : 'null'} ${error?.message ?? ''}`
   }
-  check('서버 이동 규칙 = 앱 이동 규칙(무작위 120건 대조, 송출 대기 포함)', !mismatch, mismatch)
+  check('서버 이동 규칙 = 앱 이동 규칙(무작위 120건 대조, 송출 대기·FREEZE 포함)', !mismatch, mismatch)
 
-  // ── 리모컨 쫓아내기(컨트롤 비밀번호 변경) / 보기 비밀번호 변경 — 호스트 PC 는 유지 ──
-  const hostTok2 = first<{ token: string }>((await rpc(owner, 'issue_host_token', { p_code: code })).data)?.token
-  const hj2 = async () => first<{ status: string; control_topic: string; view_topic: string }>((await rpc(guest, 'host_join', { p_code: code, p_token: hostTok2 })).data)
-  check('같은 비밀번호로는 쫓아내기 거부', !!(await rpc(owner, 'kick_remotes', { p_code: code, p_new_control_password: 'ctl-pass-1' })).error)
-  check('짧은 새 비밀번호 거부', !!(await rpc(owner, 'kick_remotes', { p_code: code, p_new_control_password: 'abc' })).error)
-  check('비로그인은 쫓아내기 불가', !!(await rpc(guest, 'kick_remotes', { p_code: code, p_new_control_password: 'ctl-pass-9' })).error)
-  const kick = first<{ control_topic: string }>((await rpc(owner, 'kick_remotes', { p_code: code, p_new_control_password: 'ctl-pass-9' })).data)
-  check('쫓아내기: 리모컨 주소 재발급', !!kick && kick.control_topic !== tp?.control_topic)
-  check('쫓아내기: 기존 리모컨 토큰 거부', (await g({ p_token: ok?.token }))?.status === 'token_rejected')
-  check('쫓아내기: 옛 비밀번호 거부 / 새 비밀번호 ok', (await g({ p_password: 'ctl-pass-1' }))?.status === 'bad_password' && (await g({ p_password: 'ctl-pass-9' }))?.status === 'ok')
-  check('쫓아내기: 보기 토큰은 유지', (await v(code, { p_token: vok?.token }))?.status === 'ok')
-  const h2 = await hj2()
-  check('쫓아내기: 호스트 PC 는 그대로(새 주소를 받음)', h2?.status === 'ok' && h2.control_topic === kick?.control_topic)
-  const sv = first<{ view_topic: string; has_view_password: boolean }>((await rpc(owner, 'set_view_password', { p_code: code, p_new_view_password: 'view-pass-2' })).data)
-  check('보기 비밀번호 변경: 주소 재발급 + 기존 보기 토큰 거부', !!sv && sv.view_topic !== tp?.view_topic && (await v(code, { p_token: vok?.token }))?.status === 'token_rejected')
-  check('보기 비밀번호 변경: 같은 비밀번호 거부', !!(await rpc(owner, 'set_view_password', { p_code: code, p_new_view_password: 'view-pass-2' })).error)
-  check('보기 비밀번호 변경: 새 비밀번호 ok', (await v(code, { p_password: 'view-pass-2' }))?.status === 'ok')
-  check('보기 비밀번호 변경: 호스트 PC 그대로', (await hj2())?.status === 'ok')
-  check('그림: 보기 비밀번호 있는 채널은 토큰 없이 못 받음', (await put({}, code, hostTok2)) === 'ok' && (await gm('view', null, code))?.status === 'token_rejected')
-  check('비로그인은 보기 비밀번호 변경 불가', !!(await rpc(guest, 'set_view_password', { p_code: code, p_new_view_password: null })).error)
-  await rpc(owner, 'set_view_password', { p_code: code, p_new_view_password: null })
-  check('보기 비밀번호 없애기 → 번호만으로 보기', (await v(code, {}))?.status === 'ok')
-  check('예전 "모든 기기 접속 끊기" 함수는 없음', !!(await rpc(owner, 'reset_channel_access', { p_code: code })).error)
+  // ── 비밀번호 관리 = 메인 토큰만(main_set_password). 바꾼 역할만 튕김 — 메인은 유지 ──
+  const hj2 = async (tok = hostTok2) => first<{ status: string; control_topic: string; view_topic: string; role: string; has_sub: boolean; has_view: boolean }>((await rpc(guest, 'host_join', { p_code: code, p_token: tok })).data)
+  const msp = async (kind: string, pw: string | null, tok = hostTok2) => {
+    const r = await rpc(guest, 'main_set_password', { p_code: code, p_token: tok, p_kind: kind, p_new: pw })
+    return { error: r.error, row: first<{ status: string; control_topic: string; view_topic: string; has_sub: boolean; has_view: boolean }>(r.data) }
+  }
+  check('예전 로그인 기반 관리 함수는 없음(kick_remotes·set_view_password·reset_channel_access)',
+    !!(await rpc(owner, 'kick_remotes', { p_code: code, p_new_control_password: 'x-pass-1' })).error
+    && !!(await rpc(owner, 'set_view_password', { p_code: code, p_new_view_password: null })).error
+    && !!(await rpc(owner, 'reset_channel_access', { p_code: code })).error)
+  check('메인 입장: 역할 main, 서브 없음·보기 있음', await hj2().then((r) => r?.status === 'ok' && r.role === 'main' && r.has_sub === false && r.has_view === true))
+  check('리모컨 토큰으로는 비밀번호 관리 불가', (await msp('control', 'ctl-pass-8', ok?.token ?? 'x')).row?.status === 'token_rejected')
+  check('같은·짧은 리모컨 비밀번호 거부', !!(await msp('control', 'ctl-pass-1')).error && !!(await msp('control', 'abc')).error && !!(await msp('control', null)).error)
+  const kick = (await msp('control', 'ctl-pass-9')).row
+  check('리모컨 비밀번호 변경: 주소 재발급', kick?.status === 'ok' && kick.control_topic !== tp?.control_topic)
+  check('리모컨 비밀번호 변경: 기존 리모컨 토큰 거부', (await g({ p_token: ok?.token }))?.status === 'token_rejected')
+  check('리모컨 비밀번호 변경: 옛 비밀번호 거부 / 새 비밀번호 ok', (await g({ p_password: 'ctl-pass-1' }))?.status === 'bad_password' && (await g({ p_password: 'ctl-pass-9' }))?.status === 'ok')
+  check('리모컨 비밀번호 변경: 보기 토큰은 유지', (await v(code, { p_token: vok?.token }))?.status === 'ok')
+  check('리모컨 비밀번호 변경: 메인은 그대로(새 주소)', await hj2().then((r) => r?.status === 'ok' && r.control_topic === kick?.control_topic))
 
-  // ── 삭제 ──
-  const del = await owner.from('channels').delete().eq('code', code)
-  check('소유자는 채널 삭제', !del.error)
+  // ── 서브 ──
+  check('서브 비밀번호 없으면 서브로 못 들어옴', (await g({ p_password: 'sub-pass-1' }))?.status === 'bad_password')
+  check('서브 = 리모컨 비밀번호는 거부', !!(await msp('sub', 'ctl-pass-9')).error)
+  const mkSub = (await msp('sub', 'sub-pass-1')).row
+  check('서브 비밀번호 만들기(메인)', mkSub?.status === 'ok' && mkSub.has_sub === true)
+  const sub1 = first<J & { role: string }>((await rpc(guest, 'join_control', { p_code: code, p_password: 'sub-pass-1' })).data)
+  check('[제어] + 서브 비밀번호 → role sub + 토큰', sub1?.status === 'ok' && sub1.role === 'sub' && !!sub1.token)
+  check('[제어] + 리모컨 비밀번호 → role control', (first<J & { role: string }>((await rpc(guest, 'join_control', { p_code: code, p_password: 'ctl-pass-9' })).data))?.role === 'control')
+  const ctlHolder = first<J>((await rpc(guest, 'join_control', { p_code: code, p_password: 'ctl-pass-9' })).data)
+  check('리모컨 토큰이 있는 기기도 서브 비밀번호를 넣으면 서브', (first<J & { role: string }>((await rpc(guest, 'join_control', { p_code: code, p_token: ctlHolder?.token, p_password: 'sub-pass-1' })).data))?.role === 'sub')
+  check('서브 토큰 = 호스트 함수 사용(입장 role sub)', await hj2(sub1?.token ?? 'x').then((r) => r?.status === 'ok' && r.role === 'sub'))
+  check('서브 토큰으로 상태 올리기 ok', (first<{ status: string }>((await rpc(guest, 'host_set_state', { p_code: code, p_token: sub1?.token, p_state: seed(Date.now()), p_force: false })).data))?.status === 'ok')
+  check('서브는 비밀번호 관리 불가', (await msp('view', 'view-pass-7', sub1?.token ?? 'x')).row?.status === 'token_rejected')
+  check('서브는 채널 삭제 불가(로그인해도)', (await rpc(owner, 'main_delete_channel', { p_code: code, p_token: sub1?.token })).data === 'token_rejected')
+  check('서브 토큰은 리모컨 명령에 못 씀', (first<{ status: string }>((await rpc(guest, 'remote_command', { p_code: code, p_token: sub1?.token, p_cmd: { cmd: 'next' } })).data))?.status === 'token_rejected')
+
+  // ── 보기: 리모컨 이상 토큰도 통과(리모컨 PC 의 송출 창) ──
+  const ctl9 = first<J>((await rpc(guest, 'join_control', { p_code: code, p_password: 'ctl-pass-9' })).data)
+  check('보기 비밀번호 있는 채널: 리모컨·서브·메인 토큰으로 보기 ok', (await v(code, { p_token: ctl9?.token }))?.status === 'ok' && (await v(code, { p_token: sub1?.token }))?.status === 'ok' && (await v(code, { p_token: hostTok2 }))?.status === 'ok')
+  const sv = (await msp('view', 'view-pass-2')).row
+  check('보기 비밀번호 변경: 주소 재발급 + 기존 보기 토큰 거부', sv?.status === 'ok' && sv.view_topic !== tp?.view_topic && (await v(code, { p_token: vok?.token }))?.status === 'token_rejected')
+  check('보기 비밀번호 변경: 같은 비밀번호 거부', !!(await msp('view', 'view-pass-2')).error)
+  check('보기 비밀번호 변경: 새 비밀번호 ok · 메인 그대로', (await v(code, { p_password: 'view-pass-2' }))?.status === 'ok' && (await hj2())?.status === 'ok')
+  check('그림: 보기 비밀번호 있는 채널은 토큰 없이 못 받음, 리모컨 토큰은 보기로 받음', (await put({}, code, hostTok2)) === 'ok' && (await gm('view', null, code))?.status === 'token_rejected' && (await gm('view', ctl9?.token, code))?.status === 'ok')
+  check('보기 비밀번호 없애기 → 번호만으로 보기', (await msp('view', null)).row?.has_view === false && (await v(code, {}))?.status === 'ok')
+
+  // ── 메인 되찾기(로그인 + 서브 권한) ──
+  check('되찾기: 비로그인 거부', (await rpc(guest, 'claim_main', { p_code: code, p_token: sub1?.token })).data !== 'ok')
+  check('되찾기: 리모컨 토큰 거부', (await rpc(owner, 'claim_main', { p_code: code, p_token: ctl9?.token })).data === 'token_rejected')
+  check('되찾기: 로그인 + 서브 토큰 → ok', (await rpc(owner, 'claim_main', { p_code: code, p_token: sub1?.token })).data === 'ok')
+  check('되찾기 뒤: 예전 메인 토큰 거부 · 그 기기가 메인', (await hj2())?.status === 'token_rejected' && (await hj2(sub1?.token ?? 'x'))?.role === 'main')
+  const mainTok = sub1?.token ?? 'x'
+  const sub2 = first<J>((await rpc(guest, 'join_control', { p_code: code, p_password: 'sub-pass-1' })).data)
+  const chSub = (await msp('sub', 'sub-pass-2', mainTok)).row
+  check('서브 비밀번호 변경: 기존 서브 토큰 거부 · 리모컨 토큰 유지(제어 주소는 새로)', chSub?.status === 'ok' && (await hj2(sub2?.token ?? 'x'))?.status === 'token_rejected' && (await g({ p_token: ctl9?.token }))?.status === 'ok' && chSub.control_topic !== kick?.control_topic)
+  check('서브 비밀번호 없애기 → 서브 입장 불가', (await msp('sub', null, mainTok)).row?.has_sub === false && (await g({ p_password: 'sub-pass-2' }))?.status === 'bad_password')
+
+  // ── 관리자(숨은 입구) — 비밀번호를 건드리지 않는 확인만(틀린 시도는 실제 잠금 횟수에 쌓이므로 하지 않음) ──
+  check('관리자: 비로그인 거부', (first<{ status: string }>((await rpc(guest, 'admin_claim_main', { p_code: code, p_password: 'x' })).data))?.status !== 'ok')
+  check('관리자 비밀번호 설정은 앱(로그인 포함)에서 불가', !!(await rpc(owner, 'admin_set_password', { p_password: 'lorem-ipsum-1' })).error && !!(await rpc(guest, 'admin_set_password', { p_password: 'lorem-ipsum-1' })).error)
+  const adm = await owner.from('app_admin').select('*')
+  check('app_admin 직접 읽기 불가', !!adm.error || !(adm.data ?? []).length)
+
+  // ── 삭제 = 메인 기기 + 로그인 ──
+  const rlsDel = await owner.from('channels').delete().eq('code', code).select('code')
+  check('로그인만으로는 직접 삭제 안 됨(RLS 삭제 정책 없음)', !rlsDel.error ? (rlsDel.data ?? []).length === 0 : true)
+  check('삭제: 비로그인 거부', (await rpc(guest, 'main_delete_channel', { p_code: code, p_token: mainTok })).data !== 'ok')
+  check('삭제: 리모컨 토큰 거부', (await rpc(owner, 'main_delete_channel', { p_code: code, p_token: ctl9?.token })).data === 'token_rejected')
+  check('삭제: 메인 + 로그인 → ok', (await rpc(owner, 'main_delete_channel', { p_code: code, p_token: mainTok })).data === 'ok')
   check('삭제 후 입장 → not_found', (await g({ p_password: 'ctl-pass-9' }))?.status === 'not_found')
   const left = await admin.from('channel_media').select('code', { count: 'exact', head: true }).eq('code', code)
   check('채널 삭제 → 그림도 함께 삭제', !left.error && left.count === 0, left.error?.message)

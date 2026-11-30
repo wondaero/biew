@@ -15,7 +15,8 @@ import { isMobileOS } from '@/lib/device'
 const mobile = isMobileOS()
 const STEPS = [
   { id: 'mode', title: '무엇으로 송출하나요?' },
-  { id: 'roles', title: '인터넷 송출 채널의 역할' },
+  { id: 'roles', title: '인터넷 송출 채널 — [보기]·[제어]' },
+  { id: 'cases', title: '채널, 이럴 땐 이렇게' },
   { id: 'prep', title: '예배 전 준비' },
   { id: 'live', title: '예배 중' },
   { id: 'songs', title: '곡 관리 · 새 버전' },
@@ -69,29 +70,57 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           <div class="card">
             <h4>PC 한 대 + 빔 → <span class="k primary">▶ 로컬 송출 열기</span></h4>
             <p>예배의 기본입니다. <b>인터넷·로그인 없이</b> 이 PC 에서 바로 송출합니다. 인터넷이 끊겨도 멈추지 않습니다.</p>
-            <p v-if="mobile" class="note">로컬 송출은 PC 에서만 엽니다(폰·태블릿에선 출력 창을 띄울 수 없음).</p>
+            <p v-if="mobile" class="note">로컬 송출은 PC 에서만 엽니다(폰·태블릿에선 송출 창을 띄울 수 없음).</p>
           </div>
           <div class="card">
             <h4>폰 리모컨 · 다른 기기에서 가사 보기 → <span class="k">＋ 새 채널</span></h4>
             <p>인터넷 송출 채널을 만들면 <b>6자리 번호</b>가 생깁니다. 다른 기기는 그 번호(또는 QR)로 들어옵니다. 채널 만들기는 로그인이 필요합니다.</p>
-            <p class="note">로컬 송출 중에도 컨트롤러 위쪽 <span class="k">🌐 인터넷 송출로 전환</span>으로 지금 화면 그대로 옮길 수 있습니다.</p>
+            <p class="note">채널을 만든 기기가 <b>메인</b>입니다. 로컬 송출 중에도 컨트롤러 위쪽 <span class="k">🌐 인터넷 송출로 전환</span>으로 지금 화면 그대로 옮길 수 있습니다.</p>
           </div>
         </template>
 
         <template v-else-if="cur === 'roles'">
+          <p>채널 카드의 버튼은 두 개입니다: <span class="k">보기</span> <span class="k">제어</span>. <b>[제어]는 넣은 비밀번호가 역할을 정합니다.</b></p>
           <table class="roles">
-            <tr><th>호스트</th><td>채널을 만들어 송출하는 PC. 선곡·곡 편집·출력 설정·출력 창을 모두 다룹니다. <b>인터넷이 끊겨도 이 PC 의 빔은 계속</b> 나갑니다.</td></tr>
-            <tr><th>리모컨</th><td>컨트롤 비밀번호로 들어온 기기(주로 폰). 다음·이전·장 고르기·BLANK 를 합니다. 곡 추가·편집은 호스트에서.</td></tr>
-            <tr><th>보기</th><td>가사를 보기만 합니다(보기 비밀번호가 있으면 입력). 넓은 화면에서 열면 송출 화면처럼 크게 나옵니다.</td></tr>
+            <tr><th>메인</th><td>채널을 <b>만든 기기</b>(비밀번호 없이 [제어]). 전부 + <b>🔑 비밀번호 관리</b> + <b>채널 삭제</b>(로그인도 필요). 이 PC 의 송출 창은 <b>인터넷이 끊겨도 계속</b> 나갑니다.</td></tr>
+            <tr><th>서브</th><td>[제어] + <b>서브 비밀번호</b>. 비밀번호 관리·삭제 빼고 전부(선곡·곡 편집·출력 설정). 서브 비밀번호가 없는 채널은 아무도 서브로 못 들어옵니다.</td></tr>
+            <tr><th>리모컨</th><td>[제어] + <b>리모컨 비밀번호</b>. <span class="k">◀</span> <span class="k">▶</span> <span class="k blank">BLANK</span> <span class="k freeze">FREEZE</span> 만.</td></tr>
+            <tr><th>보기</th><td>보기만(보기 비밀번호가 있으면 입력). 넓은 화면에서 열면 송출 화면처럼 크게 나옵니다.</td></tr>
           </table>
-          <p class="note">홈의 채널 카드: <span class="k">보기</span> 로 보기, 오른쪽 버튼으로 조작(이 기기가 호스트면 <span class="k">송출</span>, 아니면 <span class="k">리모컨</span>). 카드의 초록 뱃지 "{{ mobile ? '이 기기 호스트' : '이 PC 호스트' }}"는 <b>이 브라우저</b>에 남은 기록이라, 다른 PC·다른 브라우저에선 보이지 않습니다.</p>
+          <p class="note"><b>로그인은 조작 권한이 아닙니다.</b> 로그인해도 리모컨·서브는 비밀번호를 넣어야 합니다. 로그인은 곡 받기·올리기, 채널 만들기, (메인에서) 채널 삭제에 씁니다.</p>
+          <p v-if="!mobile" class="note">PC 로 들어왔다면 메인·서브·리모컨 모두 <span class="k primary">송출 창 열기</span>로 빔에 쏠 수 있습니다. 메인·서브는 이 PC 에서 직접(끊겨도 계속), 리모컨은 인터넷을 거쳐서(끊기면 멈춤).</p>
         </template>
-
+        <template v-else-if="cur === 'cases'">
+          <div class="case">
+            <h4>① 평소 예배</h4>
+            <p>방송실 PC 에서 <span class="k">＋ 새 채널</span> → 이 PC 가 <b>메인</b>, 빔에 연결. 보조자 폰은 <span class="k">제어</span> + 리모컨 비밀번호로 넘기기, 성도 폰은 <span class="k">보기</span>.</p>
+          </div>
+          <div class="case">
+            <h4>② 폰으로 채널을 만들었는데 빔은 방송실 PC</h4>
+            <p>방송실 PC 에서 <span class="k">제어</span> + <b>서브 비밀번호</b> → 서브 → <span class="k primary">송출 창 열기</span>. 서브 PC 의 송출 창도 이 PC 에서 직접 나가 끊겨도 계속됩니다.</p>
+          </div>
+          <div class="case">
+            <h4>③ 리모컨 담당자가 바뀌었거나 폰을 잃어버렸을 때</h4>
+            <p>메인에서 <span class="k">📡 채널</span> → <b>🔑 비밀번호 관리</b> → 리모컨 비밀번호 바꾸기. 예전 비밀번호로 들어와 있던 기기는 <b>바로 튕깁니다.</b> 보기·서브 비밀번호도 같습니다.</p>
+          </div>
+          <div class="case">
+            <h4>④ 채널을 만들 때 서브 비밀번호를 안 넣었을 때</h4>
+            <p>그 채널은 서브로 못 들어옵니다. 필요해지면 메인에서 <b>🔑 비밀번호 관리</b> → 서브 비밀번호 <b>만들기</b>.</p>
+          </div>
+          <div class="case">
+            <h4>⑤ 메인 PC 가 고장 났거나 바꿨을 때</h4>
+            <p>새 PC 에서 <span class="k">제어</span> + 서브 비밀번호로 서브가 된 뒤 <span class="k">📡 채널</span> → <span class="k">이 기기를 메인으로</span>(로그인 필요). 예전 메인은 권한을 잃습니다. <b>서브 비밀번호가 없는 채널은 되찾을 수 없으니</b> 새 채널을 만드세요.</p>
+          </div>
+          <div class="case">
+            <h4>⑥ 인터넷이 끊겼다 다시 연결됐을 때</h4>
+            <p>끊긴 동안 이 PC 와 다른 기기가 <b>둘 다</b> 바꿨으면 위에 다른 점이 뜹니다 → <span class="k">이 PC 상태로</span> 또는 <span class="k">서버 상태로</span>. 한쪽만 바꿨으면 묻지 않고 맞춥니다.</p>
+          </div>
+        </template>
         <template v-else-if="cur === 'prep'">
           <ol class="steps">
             <li><b>곡 받기</b> — 홈 <span class="k">⬇ 곡 다운로드</span>(처음 한 번, 이후엔 바뀐 곡만).</li>
             <li><b>선곡</b> — 컨트롤러 <span class="k">🔍 곡 목록</span><template v-if="!mobile">(<kbd>/</kbd>)</template>에서 검색 → <span class="k">+ 선곡</span><template v-if="!mobile"> 또는 <kbd>Enter</kbd></template>. 곡 이름을 누르면 보기·수정입니다. 다 넣었으면 <span class="k">완료</span>.</li>
-            <li v-if="!mobile"><b>출력 창</b> — <span class="k primary">출력 시작</span> → 빔 모니터에 뜬 창을 <b>한 번 클릭</b>하면 전체화면.</li>
+            <li v-if="!mobile"><b>송출 창</b> — <span class="k primary">송출 창 열기</span> → 빔 모니터에 뜬 창을 <b>한 번 클릭</b>하면 전체화면.</li>
             <li><b>모양</b> — 출력 설정(⚙)에서 글꼴·크기·여백을 고르고 <span class="k">적용</span>. 이름 붙여 보관해 두면 다음에 불러옵니다.</li>
             <li><b>PPT 자료</b> — <span class="k">🖼 PDF·그림 추가</span>. PowerPoint 는 "PDF 로 저장" 후 넣으세요.</li>
             <li><b>남겨 두기</b> — 선곡 머리 <span class="k">📜 기록</span> → <span class="k">저장</span>. 다음 예배에 불러와 고쳐 쓸 수 있습니다.</li>
@@ -115,7 +144,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <li>곡은 <b>이 기기에 저장</b>됩니다. 새 곡·수정·삭제는 인터넷 없이 바로 되고 선곡·검색에도 바로 나옵니다.</li>
             <li><span class="k">⬆ 업로드</span> = 이 기기에서 바꾼 곡을 DB 로(다른 기기와 함께 쓰기). <span class="k">⬇ 다운로드</span> = DB 에서 바뀐 곡 받기. 둘 다 비밀번호를 한 번 더 확인합니다.</li>
             <li><b>새 버전 있음 — 적용</b> 알림이 뜨면 <b>예배가 끝난 뒤</b> 누르세요. 앱이 저절로 바뀌지는 않습니다(예배 중 화면이 바뀌지 않게).</li>
-            <li v-if="!mobile">새 버전을 적용한 뒤 출력 창이 옛 버전이라는 경고가 뜨면 출력 창을 클릭하고 <kbd>F5</kbd>.</li>
+            <li v-if="!mobile">새 버전을 적용한 뒤 송출 창이 옛 버전이라는 경고가 뜨면 송출 창을 클릭하고 <kbd>F5</kbd>.</li>
           </ul>
         </template>
 
@@ -171,6 +200,9 @@ p { margin: 0; }
 .roles, .keys { border-collapse: collapse; width: 100%; }
 .roles th, .roles td, .keys td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .roles th { white-space: nowrap; width: 1%; color: var(--accent); }
+.case { padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 4px; }
+.case h4 { margin: 0; font-size: 14px; }
+.case p { margin: 0; }
 .keys td:first-child { white-space: nowrap; width: 1%; }
 /* 버튼 이름 표시: 평평한 작은 상자(누를 수 있는 버튼으로 오해하지 않게 받침 없음) */
 .k { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); font-size: 12px; line-height: 1.6; white-space: nowrap; }

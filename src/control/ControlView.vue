@@ -2,11 +2,11 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useLive } from '@/live/liveStore'
-import { hostLink, hostNeedsLogin, hostDeleted, remoteLink, hostConflict, resolveConflict } from '@/channel/sync'
+import { hostLink, hostRevoked, hostDeleted, hostRole, remoteLink, hostConflict, resolveConflict } from '@/channel/sync'
 import { forgetToken } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
-import { openOutputWindow } from './outputWindow'
+import { openOutputWindow, openStageWindow } from './outputWindow'
 import { openGuide } from '@/lib/guide'
 import { isMobileOS } from '@/lib/device'
 import { useHotkeys } from './useHotkeys'
@@ -48,11 +48,18 @@ const isLocalMode = computed(() => code.value === LOCAL_CODE)
 const netWarn = computed(() => {
   if (!isHost.value || isLocalMode.value) return null
   if (hostDeleted.value) return '이 채널은 삭제되었습니다 — PC 송출(출력 창)은 계속, 폰·보기는 끊김. 계속 쓰려면 새 채널을 만드세요'
-  if (hostNeedsLogin.value) return '인터넷 송출 권한 만료 — 📡 관리에서 로그인하세요 (PC 송출은 계속)'
+  if (hostRevoked.value === 'main') return '이 기기는 더 이상 메인이 아닙니다(다른 기기가 메인이 됨) — PC 송출은 계속, 폰·보기는 끊김. 계속 조작하려면 홈에서 [제어]로 다시 들어오세요'
   if (hostLink.value === 'error') return '인터넷 끊김 — PC 송출은 계속, 폰·보기는 멈춤 (다시 연결되면 서버와 비교해 맞춤)'
   return null
 })
 const link = computed(() => (isHost.value ? hostLink.value : remoteLink.value))
+/** 이 기기의 역할(위 줄 표시) — 메인·서브·리모컨. 로컬 송출엔 없음 */
+const roleLabel = computed(() => (isLocalMode.value ? null : !isHost.value ? '리모컨' : hostRole.value === 'sub' ? '서브' : '메인'))
+/** 리모컨 PC: 송출 창 = 보기 화면을 새 창으로(인터넷을 거침 — 끊기면 멈춤) */
+async function startStage() {
+  const r = await openStageWindow(code.value)
+  say(r.message)
+}
 const gridRef = ref<InstanceType<typeof SlideGrid>>()
 const lib = useLibrary()
 
@@ -163,7 +170,7 @@ function onJump(i: number) {
 const onBeforeUnload = (e: BeforeUnloadEvent) => { if (outputOn.value) e.preventDefault() }
 // 앱 안 이동(로고 클릭)은 beforeunload 가 안 걸리므로 따로 확인
 function goHome() {
-  if (isHost.value && outputOn.value && !confirm('출력이 연결된 상태입니다. 채널 목록으로 나가면 조작이 끊깁니다(출력 창은 마지막 화면 유지). 나갈까요?')) return
+  if (isHost.value && outputOn.value && !confirm('송출 창이 연결된 상태입니다. 채널 목록으로 나가면 조작이 끊깁니다(송출 창은 마지막 화면 유지). 나갈까요?')) return
   router.push('/')
 }
 
@@ -194,7 +201,7 @@ onBeforeUnmount(() => {
   <div class="control" :class="{ remote: !isHost }">
     <header class="top">
       <button class="brand" title="채널 목록" @click="goHome">Biew</button>
-      <span class="ch"><b>{{ title }}</b> <code v-if="!isLocalMode">{{ code }}</code><small v-else>이 PC 전용 · 인터넷 불필요</small></span>
+      <span class="ch"><b>{{ title }}</b> <code v-if="!isLocalMode">{{ code }}</code><small v-else>이 PC 전용 · 인터넷 불필요</small><span v-if="roleLabel" class="role-tag" :class="{ sub: roleLabel === '서브', rc: roleLabel === '리모컨' }" :title="roleLabel === '메인' ? '이 채널을 만든 기기 — 전체 조작 + 비밀번호 관리·삭제' : roleLabel === '서브' ? '서브 비밀번호로 들어옴 — 비밀번호 관리·삭제 빼고 전체 조작' : '리모컨 비밀번호로 들어옴 — 넘기기·BLANK·FREEZE'">{{ roleLabel }}</span></span>
 
       <!-- 송출 버튼: PC = 이 줄 안, 폰 = 화면 맨 아래 두 줄(아래 transport) — 둘 중 하나만 -->
       <TransportBar v-if="!narrow" :host="isHost" :stretch="!isHost" />
@@ -207,23 +214,24 @@ onBeforeUnmount(() => {
 
       <span v-if="netWarn" class="netwarn" role="status">{{ netWarn }}</span>
       <template v-if="isLocalMode">
-        <button class="endlocal danger-line" title="선곡을 비우고 다음 예배 준비(출력 창은 검은 화면으로 유지)" @click="endLocal">송출 종료</button>
+        <button class="endlocal danger-line" title="선곡을 비우고 다음 예배 준비(송출 창은 검은 화면으로 유지)" @click="endLocal">송출 종료</button>
         <button class="tonet" title="지금 송출을 그대로 인터넷 송출로 옮겨 폰 리모컨·보기를 씀" @click="showSwitch = true">🌐<span class="net-word"> 인터넷 송출</span><span class="wide-word">로 전환</span></button>
       </template>
       <template v-if="isHost">
-        <span class="conn desk-only" :class="{ on: outputOn }" :title="outputOn ? '출력 창 연결됨' : '출력 창 없음'"><span class="conn-word">{{ outputOn ? '출력 연결됨' : '출력 없음' }}</span></span>
-        <button class="primary desk-only" @click="startOutput">출력 시작</button>
+        <span class="conn desk-only" :class="{ on: outputOn }" :title="outputOn ? '송출 창 연결됨' : '송출 창 없음'"><span class="conn-word">{{ outputOn ? '송출 창 연결됨' : '송출 창 없음' }}</span></span>
+        <button class="primary desk-only open-out" title="빔·ATEM 으로 나갈 송출 창을 엽니다(이 PC 에서 직접 — 인터넷이 끊겨도 계속)" @click="startOutput">송출 창 열기</button>
         <button v-if="!isLocalMode" class="share" :class="link" title="채널 번호 · QR · 접속 관리" @click="showChannel = !showChannel">📡 채널</button>
         <button class="desk-only quiet" title="단축키" @click="showHelp = !showHelp">?</button>
       </template>
       <template v-else>
         <span class="conn" :class="{ on: link === 'live' }">{{ link === 'live' ? '연결됨' : link === 'connecting' ? '연결 중…' : '연결 안 됨' }}</span>
+        <button class="desk-only open-out" title="이 PC 에 송출 창(보기 화면)을 엽니다 — 인터넷을 거치므로 끊기면 멈춤" @click="startStage">송출 창 열기</button>
         <button title="이 기기 잊기" @click="leaveRemote">나가기</button>
       </template>
     </header>
 
     <div v-if="toast" class="toast" @click="toast = null">{{ toast }}</div>
-    <p v-if="isHost && outputStale" class="out-stale" role="alert">출력 창이 이전 버전입니다 — 출력 창을 한 번 클릭하고 <b>F5(새로고침)</b> 하세요. 그대로 두면 그림 슬라이드가 글자로 나갈 수 있습니다.</p>
+    <p v-if="isHost && outputStale" class="out-stale" role="alert">송출 창이 이전 버전입니다 — 송출 창을 한 번 클릭하고 <b>F5(새로고침)</b> 하세요. 그대로 두면 그림 슬라이드가 글자로 나갈 수 있습니다.</p>
     <!-- 인터넷이 끊긴 동안 이 PC 와 다른 기기가 둘 다 바꿈(2026-11-30) — 팝업이 아니라 알림 줄: 송출 조작을 막지 않는다.
          고르기 전에 이 PC 에서 또 조작하면 이 PC 상태로 맞춰진다(sync.ts publishHost) -->
     <section v-if="isHost && hostConflict" class="conflict" role="alert">
@@ -347,6 +355,9 @@ onBeforeUnmount(() => {
 .conflict .cf-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .conflict .cf-btns button { font-size: 14px; }
 .conflict .cf-note { font-size: 12px; opacity: .8; }
+.role-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #1d3b2a; color: #8be3ad; border: 1px solid #2f6b47; white-space: nowrap; }
+.role-tag.sub { background: #1d2c3b; color: #9fd0ff; border-color: #2f4f6b; }
+.role-tag.rc { background: #2b2b35; color: #cfcfe0; border-color: #4a4a58; }
 .netwarn { font-size: 12px; color: var(--warn); padding: 3px 8px; border: 1px solid #5a4a1e; border-radius: 6px; background: #3a3014; }
 .share.live { border-color: var(--pvw); color: var(--pvw); }
 .share.error { border-color: var(--pgm); }

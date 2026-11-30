@@ -7,7 +7,7 @@
  *  - 폰(≤768px): 화면 맨 아래 한 줄(bottom) — 아이콘만, 모두 같은 폭. [BLANK][FREEZE][◀][▶]
  *      ▶(가장 많이 누름)를 엄지 자리 오른쪽 끝에, 바로 옆은 ◀ — 잘못 눌러도 한 장 뒤로 갈 뿐. (▶ 만 넓게 했다가 오류처럼 보여 같은 폭으로)
  *      BLANK·FREEZE 는 왼쪽으로 떨어뜨림(실수로 자막이 꺼지는 게 가장 큰 사고).
- * FREEZE 는 호스트만(리모컨은 BLANK 하나).
+ * FREEZE 는 리모컨도(2026-11-30 — 서버가 적용). 폰 리모컨도 [BLANK][FREEZE][◀][▶].
  */
 import { useLive } from '@/live/liveStore'
 import FreezeSnow from './FreezeSnow.vue' // FREEZE 켜짐 = 버튼 안 눈(2026-11-19). 되돌리려면 이 줄과 아래 <FreezeSnow> 한 줄 삭제
@@ -19,7 +19,7 @@ const ARMS = [0, 60, 120, 180, 240, 300]
 </script>
 
 <template>
-  <div class="group" :class="{ bottom, stretch, solo: !host }">
+  <div class="group" :class="{ bottom, stretch }">
     <button class="nav prev" title="이전 (←)" aria-label="이전" @click="live.actions.prev()">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5.5v13L6.5 12z" fill="currentColor" /></svg>
     </button>
@@ -35,7 +35,6 @@ const ARMS = [0, 60, 120, 180, 240, 300]
       <span class="lbl">BLANK<span v-if="live.state.blank" class="off-word"> 해제</span></span>
     </button>
     <button
-      v-if="host"
       class="freeze"
       :class="{ on: !!live.state.frozen }"
       title="송출 화면 고정 — 조작은 계속되지만 송출은 그대로 (F 로 걸기, 해제는 이 버튼)"
@@ -80,7 +79,6 @@ const ARMS = [0, 60, 120, 180, 240, 300]
   display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: 'blank freeze prev next'; /* 같은 폭(사용자 결정 — ▶ 만 넓으면 오류처럼 보임) */
   padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line);
 }
-.bottom.solo { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: 'blank prev next'; }
 .bottom button { min-width: 0; min-height: 48px; margin-bottom: 0; padding: 0; } /* 받침(4px) 자리는 위아래 여백(8px)이 이미 충분 */
 .bottom .lbl { display: none; } /* 아이콘만(켜짐은 채운 색으로) — 작은 글자는 보류(사용자 결정) */
 .bottom .ic { width: 24px; height: 24px; }

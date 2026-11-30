@@ -15,10 +15,10 @@
 import { ref, watch } from 'vue'
 import type { LiveState } from '@shared/types'
 import { supabase } from '@/lib/supabase'
-import { session } from '@/lib/auth'
 import { SupabaseRealtimeTransport } from '@/sync/SupabaseRealtimeTransport'
 import type { Command, SyncMessage } from '@/sync/SyncTransport'
-import { isLiveState, normalizeLive, loadHost, saveHost, patchHost, setHostDirty, isHostDirty, setHostBase, getHostBase } from '@/live/persistence'
+import { session } from '@/lib/auth'
+import { isLiveState, normalizeLive, loadHost, patchHost, setHostDirty, isHostDirty, setHostBase, getHostBase } from '@/live/persistence'
 import { sameContent, describeDiff } from '@shared/stateDiff'
 import * as api from './api'
 import { hostMediaStart, hostMediaStop, hostMediaKick, hostMediaReconnect } from './mediaSync'
@@ -26,8 +26,16 @@ import { bumpMedia } from '@/media/media'
 
 export type Link = 'off' | 'connecting' | 'live' | 'error'
 export const hostLink = ref<Link>('off')
-/** 이 PC 의 호스트 토큰이 없거나 거부됨(30일 미사용·채널 삭제) → 로그인하면 새로 받는다. PC 송출은 계속된다 */
-export const hostNeedsLogin = ref(false)
+/**
+ * 이 기기의 메인·서브 권한이 사라짐(2026-11-30 역할 재설계 — 로그인으로 다시 받지 않는다):
+ *  main = 다른 기기가 메인이 됨(되찾기·관리자) → PC 송출은 계속, 재시도 안 함
+ *  sub  = 서브 비밀번호가 바뀜·없어짐 → ControlGate 가 이 기기의 선곡을 지우고(송출 창은 검은 화면) 비밀번호 화면으로
+ */
+export const hostRevoked = ref<'main' | 'sub' | null>(null)
+/** 서버가 알려 준 이 기기의 역할과 채널 비밀번호 유무(📡 관리 화면) */
+export const hostRole = ref<'main' | 'sub'>('main')
+export const hostHasSub = ref(false)
+export const hostHasView = ref(false)
 /** 이 채널이 서버에서 삭제됨(다른 기기에서 지움 등) → 재시도하지 않는다. PC 송출(출력 창, BroadcastChannel)은 계속된다 */
 export const hostDeleted = ref(false)
 export const remoteLink = ref<Link>('off')
@@ -65,42 +73,71 @@ function closeHostTransports() {
   view?.close(); ctl?.close(); view = null; ctl = null
 }
 
-/** 로그인 중이면 이 PC 용 호스트 토큰을 새로 받아 저장 */
-async function refreshGrant(code: string): Promise<boolean> {
-  if (!session.value) return false
-  const g = await api.issueHostToken(code)
-  if (!g.grant) return false
-  saveHost(code, { title: g.grant.title, token: g.grant.token, controlTopic: g.grant.controlTopic, viewTopic: g.grant.viewTopic })
-  return true
-}
-
-/** 토큰 거부: 로그인 중이면 바로 새로 받고, 아니면 '로그인 필요' 표시 */
-async function onRejected(code: string) {
+/** 토큰 거부 = 이 기기의 권한이 사라짐. 연결·재시도를 멈춘다(로컬 상태·출력 창은 그대로 — 서브는 ControlGate 가 정리) */
+function onRejected(code: string) {
+  const role = loadHost(code)?.role ?? hostRole.value
   patchHost(code, { token: null })
-  if (await refreshGrant(code)) { void connectHost(); return }
-  hostNeedsLogin.value = true
+  gen++
+  closeHostTransports()
+  hostRevoked.value = role
   hostLink.value = 'error'
 }
 
-async function connectHost(retried = false) {
+/**
+ * 비밀번호를 바꾼 직후(메인): 옛 실시간 주소로 '다시 확인해' 신호 → 그 주소의 기기들이 30초를 기다리지 않고 바로 서버에 묻는다
+ * (권한이 없어졌으면 그 자리에서 튕김). 신호 내용은 믿지 않고 계기로만 쓰므로 누가 보내도 안전하다. 그다음 새 주소로 다시 연결.
+ */
+export function sendRecheck() {
+  const m: SyncMessage = { type: 'recheck' }
+  view?.send(m); ctl?.send(m)
+  holdTopics = false
+  window.setTimeout(() => void connectHost(), 300) // 보낸 뒤에 옛 연결을 닫는다
+}
+/**
+ * 비밀번호를 바꾸기 직전에 부른다: 바뀐 주소를 10초 확인이 먼저 보고 다시 연결해 버리면 recheck 가 새 주소로 나가
+ * 튕겨야 할 기기가 못 받는다 → 그동안 주소 변경에 따른 재연결을 미룬다. 실패하면 endPasswordChange.
+ */
+let holdTopics = false
+export function beginPasswordChange() { holdTopics = true }
+export function endPasswordChange() { holdTopics = false }
+
+/** 비밀번호 유무가 바뀜(📡 관리) */
+export function setHostFlags(f: { hasSub?: boolean; hasView?: boolean }) {
+  if (f.hasSub !== undefined) hostHasSub.value = f.hasSub
+  if (f.hasView !== undefined) hostHasView.value = f.hasView
+}
+/** 이 기기가 메인이 됨(서브 → 되찾기) */
+export function becameMain() {
+  hostRole.value = 'main'
+  if (hostCode) patchHost(hostCode, { role: 'main' })
+}
+
+async function connectHost() {
   const code = hostCode
   if (!code || !supabase) return
   const my = ++gen
   closeHostTransports()
   hostLink.value = 'connecting'
   if (!navigator.onLine) { hostLink.value = 'error'; return }
-  if (!loadHost(code)?.token) await refreshGrant(code)
-  if (my !== gen) return
+  // 토큰이 없는 메인 기록 = 만들 때 토큰을 못 받음(인터넷 순간 끊김 등) → 로그인돼 있으면 다시 받아 본다
+  // (서버는 메인이 이미 있으면 거절 — 그때는 정말 권한을 잃은 것)
+  if (!loadHost(code)?.token && loadHost(code)?.role !== 'sub' && session.value) {
+    const g = await api.issueHostToken(code)
+    if (my !== gen) return
+    if (g.grant) patchHost(code, { token: g.grant.token, controlTopic: g.grant.controlTopic, viewTopic: g.grant.viewTopic, role: 'main' })
+  }
   const token = loadHost(code)?.token
-  if (!token) { hostNeedsLogin.value = true; hostLink.value = 'error'; return }
+  if (!token) { onRejected(code); return }
 
   const j = await api.hostJoin(code, token)
   if (my !== gen) return
-  if (j.status === 'token_rejected') { if (!retried) await onRejected(code); return }
+  if (j.status === 'token_rejected') { onRejected(code); return }
   if (j.status === 'not_found') { markDeleted(); return }
   if (j.status !== 'ok' || !j.controlTopic || !j.viewTopic) { hostLink.value = 'error'; return }
-  hostNeedsLogin.value = false
-  patchHost(code, { title: j.title ?? loadHost(code)?.title ?? code, controlTopic: j.controlTopic, viewTopic: j.viewTopic })
+  hostRevoked.value = null
+  if (j.role) hostRole.value = j.role
+  setHostFlags(j)
+  patchHost(code, { title: j.title ?? loadHost(code)?.title ?? code, controlTopic: j.controlTopic, viewTopic: j.viewTopic, ...(j.role ? { role: j.role } : {}) })
 
   curCtl = j.controlTopic; curView = j.viewTopic
   view = new SupabaseRealtimeTransport(supabase, j.viewTopic, { sendOnly: true })
@@ -112,7 +149,8 @@ async function connectHost(retried = false) {
     },
   })
   // 알림은 '바뀌었다'는 신호로만 — 실제 상태는 서버에서 읽는다
-  ctl.subscribe((m) => { if (m.type === 'state') void fetchNow() })
+  // recheck = 메인이 비밀번호를 바꿈 → 이 기기(서브)의 권한도 바로 확인(없어졌으면 fetchNow 가 onRejected)
+  ctl.subscribe((m) => { if (m.type === 'state' || m.type === 'recheck') void fetchNow() })
   hostMediaReconnect() // 그림: 서버 목록부터 다시 읽고 빠진 것 올리기(그림이 없으면 아무것도 안 함)
 
   // 상태 맞추기(2026-11-30 사용자 결정 — 둘 다 바꿨을 때만 묻는다):
@@ -185,7 +223,7 @@ async function fetchNow() {
     const j = await api.hostJoin(code, token)
     if (code !== hostCode) return
     if (j.status === 'ok') {
-      if ((j.controlTopic && j.controlTopic !== curCtl) || (j.viewTopic && j.viewTopic !== curView)) { void connectHost(); return }
+      if (!holdTopics && ((j.controlTopic && j.controlTopic !== curCtl) || (j.viewTopic && j.viewTopic !== curView))) { void connectHost(); return }
       if (hostConflict.value) {
         // 고르는 동안 다른 기기가 또 바꿨으면 다른 점만 새로(따라가지 않음). 그 사이 같아졌으면 알림을 닫고 이어서
         const srv = isLiveState(j.state) ? normalizeLive(j.state) : null
@@ -196,6 +234,8 @@ async function fetchNow() {
         }
         return
       }
+      setHostFlags(j)
+      if (j.role && j.role !== hostRole.value) { hostRole.value = j.role; patchHost(code, { role: j.role }) } // 다른 데서 메인이 됨 등
       if (j.state) adopt?.(j.state)
       if (isLiveState(j.state) && !isHostDirty(code)) setHostBase(code, j.state.version)
     } else if (j.status === 'token_rejected') void onRejected(code)
@@ -247,10 +287,9 @@ async function push(s: LiveState, force: boolean) {
   }
 }
 
-const onOnline = () => { if (hostCode && !hostDeleted.value) void connectHost() }
+const onOnline = () => { if (hostCode && !hostDeleted.value && !hostRevoked.value) void connectHost() }
 const onOffline = () => { if (hostCode) hostLink.value = 'error' }
 // 로그인하면 이 PC 의 호스트 토큰을 새로 받아 다시 연결
-watch(session, (s) => { if (s && hostCode && hostLink.value !== 'live' && !hostDeleted.value) { patchHost(hostCode, { token: hostNeedsLogin.value ? null : loadHost(hostCode)?.token ?? null }); void connectHost() } })
 
 export function startHostSync(code: string, opts: { getState: () => LiveState; adopt: (s: unknown) => void; takeOver: (s: LiveState) => void }) {
   stopHostSync()
@@ -258,12 +297,14 @@ export function startHostSync(code: string, opts: { getState: () => LiveState; a
   getState = opts.getState
   adopt = opts.adopt
   takeOver = opts.takeOver
+  // 서버 확인 전(오프라인 포함)에도 이 기기의 역할대로 그린다 — 서브가 메인 화면(비밀번호 관리)을 보지 않게
+  hostRole.value = loadHost(code)?.role ?? 'main'
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
   // 그림 올리기 — 다 올리면 리모컨·보기에 알림(그쪽이 받는다)
   hostMediaStart(code, { getState: opts.getState, notify: () => { const m: SyncMessage = { type: 'media-ready' }; view?.send(m); ctl?.send(m) } })
   retryTimer = window.setInterval(() => {
-    if (hostCode && hostLink.value === 'error' && !hostNeedsLogin.value && !hostDeleted.value) void connectHost()
+    if (hostCode && hostLink.value === 'error' && !hostRevoked.value && !hostDeleted.value) void connectHost()
   }, 15000)
   // 10초마다 서버 확인: 다른 기기에서 바꾼 주소(리모컨 쫓아내기·보기 비밀번호)와 놓친 리모컨 변경을 따라잡는다.
   // 30초였을 때 타이밍에 따라 따라오기까지 21~42초로 들쭉날쭉했다 → 10초. 가벼운 조회 1회라 부담 없음
@@ -323,7 +364,9 @@ export function stopHostSync() {
   hostCode = null; getState = null; adopt = null; takeOver = null; queued = null; pushing = false
   hostConflict.value = null
   hostLink.value = 'off'
-  hostNeedsLogin.value = false
+  hostRevoked.value = null
+  hostRole.value = 'main'; hostHasSub.value = false; hostHasView.value = false
+  holdTopics = false
   hostDeleted.value = false
 }
 
@@ -333,6 +376,8 @@ let rCtl: SupabaseRealtimeTransport | null = null
 let rView: SupabaseRealtimeTransport | null = null
 let rOnState: ((s: LiveState) => void) | null = null
 let catchTimer: number | undefined
+let rTopic: string | null = null
+let rViewTopic: string | null = null
 
 function rejectRemote() {
   remoteRejected.value = true
@@ -346,6 +391,8 @@ async function catchUp() {
   const j = await api.joinControl(code)
   if (code !== remoteCode) return
   if (j.status === 'token_rejected' || j.status === 'password_required' || j.status === 'not_found') return rejectRemote()
+  // 주소가 바뀜(메인이 서브 비밀번호를 바꾸면 제어 주소도 새로 — 리모컨 토큰은 그대로) → 새 주소로 다시 연결
+  if (j.status === 'ok' && rOnState && ((j.controlTopic && j.controlTopic !== rTopic) || (j.viewTopic && j.viewTopic !== rViewTopic))) { startRemote(code, j, rOnState); return }
   if (j.status === 'ok' && j.state) rOnState?.(j.state)
 }
 const onVisible = () => { if (document.visibilityState === 'visible') void catchUp() }
@@ -356,6 +403,8 @@ export function startRemote(code: string, join: api.Join, onState: (s: LiveState
   if (!supabase || !join.controlTopic) { remoteLink.value = 'error'; return }
   remoteCode = code
   rOnState = onState
+  rTopic = join.controlTopic
+  rViewTopic = join.viewTopic
   if (join.state) onState(join.state)
   remoteLink.value = 'connecting'
   rCtl = new SupabaseRealtimeTransport(supabase, join.controlTopic, {
@@ -367,6 +416,7 @@ export function startRemote(code: string, join: api.Join, onState: (s: LiveState
   rCtl.subscribe((m) => {
     if (m.type === 'state' && isLiveState(m.state)) onState(normalizeLive(m.state))
     else if (m.type === 'media-ready') bumpMedia() // 호스트가 그림을 올림 → 없던 그림 다시 받기
+    else if (m.type === 'recheck') void catchUp() // 메인이 비밀번호를 바꿈 → 바로 확인(권한이 없어졌으면 비밀번호 화면)
   })
   if (join.viewTopic) rView = new SupabaseRealtimeTransport(supabase, join.viewTopic, { sendOnly: true })
   catchTimer = window.setInterval(() => void catchUp(), 30000)

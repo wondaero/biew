@@ -57,7 +57,7 @@ try {
   await host.locator('form.login button').click()
   await host.waitForSelector('input[placeholder^="채널 제목 ("]', { timeout: 10000 })
   await host.type('input[placeholder^="채널 제목 ("]', 'Lorem 채널')
-  await host.type('input[placeholder^="컨트롤 비밀번호"]', 'ctlpass1')
+  await host.type('input[name=ctlpw]', 'ctlpass1')
   await host.click('form button.primary') // 채널 만들기
   await host.waitForFunction(() => /^\/(\d{6}\/control|control\/[A-Z2-9]{6})$/.test(location.pathname), { timeout: 15000 })
   code = new URL(host.url()).pathname.match(/^\/(?:(\d{6})\/control|control\/([A-Z2-9]{6}))$/)?.slice(1).find(Boolean) // 숫자 /123456/control · 예전 /control/ABC234
@@ -75,10 +75,10 @@ try {
 
   // ── 리모컨: 폰별 잠금 ──
   await remote.goto(`${BASE}/control/${code}`, { waitUntil: 'networkidle0' })
-  await remote.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 10000 })
+  await remote.waitForSelector('input[name=ctlpw]', { timeout: 10000 })
   for (let i = 0; i < 5; i++) {
-    await remote.$eval('input[placeholder="컨트롤 비밀번호"]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
-    await remote.type('input[placeholder="컨트롤 비밀번호"]', 'wrong-' + i)
+    await remote.$eval('input[name=ctlpw]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
+    await remote.type('input[name=ctlpw]', 'wrong-' + i)
     await remote.keyboard.press('Enter')
     await until(async () => (await text(remote, '.err')).length > 0, 5000)
     await sleep(300)
@@ -86,15 +86,15 @@ try {
   check('5번 틀린 폰은 잠김', (await text(remote, '.err')).includes('시도가 너무 많습니다'))
   const phone2 = await mk('phone2', 390, 844)
   await phone2.goto(`${BASE}/control/${code}`, { waitUntil: 'networkidle0' })
-  await phone2.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 10000 })
-  await phone2.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await phone2.waitForSelector('input[name=ctlpw]', { timeout: 10000 })
+  await phone2.type('input[name=ctlpw]', 'ctlpass1')
   await phone2.keyboard.press('Enter')
   check('다른 폰은 잠기지 않고 입장', !!(await phone2.waitForSelector('.control.remote', { timeout: 10000 }).catch(() => null)))
   await phone2.close()
   // 잠긴 폰: 잠금 해제(1분) 대신 기록을 지우고 진행
   await remote.evaluate((c) => localStorage.removeItem('biew.lock.control.' + c), code)
-  await remote.$eval('input[placeholder="컨트롤 비밀번호"]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
-  await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await remote.$eval('input[name=ctlpw]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
+  await remote.type('input[name=ctlpw]', 'ctlpass1')
   await remote.keyboard.press('Enter')
   check('리모컨 입장 + 서버 상태 표시(곡 3개)', !!(await remote.waitForSelector('.control.remote', { timeout: 10000 }).catch(() => null)) && await until(async () => (await remote.$$('.song')).length === 3))
 
@@ -210,34 +210,36 @@ try {
     check('리모컨 → PC 송출 반영이 0.5초 이내(중앙값)', times.length === 8 && times[4] <= 500, JSON.stringify(times))
   }
 
-  // ── 이 PC 에서 리모컨 쫓아내기(그때 로그인) → 리모컨만 막힘, PC·보기 그대로 ──
+  // ── 리모컨 FREEZE(2026-11-30 — 서버가 적용) ──
+  await remote.bringToFront()
+  await remote.click('button.freeze')
+  check('리모컨 FREEZE → PC 도 FREEZE 켜짐', await until(async () => !!(await host.$('button.freeze.on'))))
+  await remote.click('button.freeze')
+  check('리모컨 FREEZE 해제 → PC 도 꺼짐', await until(async () => !(await host.$('button.freeze.on'))))
+
+  // ── 메인 📡 → 🔑 비밀번호 관리(로그인 불필요) → 바꾼 역할만 바로 튕김(recheck), 메인·보기 그대로 ──
   await host.bringToFront()
   await host.click('button.share')
-  // QR 탭(2026-11-25): 보기 / 리모컨 — 탭을 바꾸면 QR(주소)이 바뀐다
+  // QR 탭: 보기 / 제어 — 탭을 바꾸면 QR(주소)이 바뀐다
   await host.waitForSelector('.pop img.qr')
   const qrView = await host.$eval('.pop img.qr', (i) => i.src)
-  await host.$$eval('.qr-tabs button', (bs) => bs.find((x) => x.textContent?.trim() === '리모컨')?.click())
-  check('채널 창 QR 탭: [리모컨] 고르면 QR 이 리모컨 주소로 바뀜', await until(async () => (await host.$eval('.pop img.qr', (i) => i.src)) !== qrView) && (await text(host, '.pop p.center')).startsWith('리모컨 QR'))
+  await host.$$eval('.qr-tabs button', (bs) => bs.find((x) => x.textContent?.trim() === '제어')?.click())
+  check('채널 창 QR 탭: [제어] 고르면 QR 이 제어 주소로 바뀜', await until(async () => (await host.$eval('.pop img.qr', (i) => i.src)) !== qrView) && (await text(host, '.pop p.center')).startsWith('제어 QR'))
   await host.$$eval('.qr-tabs button', (bs) => bs.find((x) => x.textContent?.trim() === '보기')?.click())
-  await host.locator('::-p-text(관리 (리모컨 쫓아내기)').click()
-  // 공용 로그인 팝업(📡 위에 겹쳐 뜸)
-  await host.locator('::-p-text(관리하려면 로그인)').click()
-  await host.waitForSelector('.login-dlg input[name=username]', { timeout: 5000 })
-  await host.type('.login-dlg input[name=username]', email)
-  await host.type('.login-dlg input[name=password]', password)
-  await host.click('.login-dlg form.login button')
-  await host.waitForSelector('input[placeholder^="새 컨트롤 비밀번호"]', { timeout: 10000 })
-  await host.type('input[placeholder^="새 컨트롤 비밀번호"]', 'ctlpass2')
-  await host.locator('::-p-text(비밀번호 바꾸고 리모컨 쫓아내기)').click()
-  check('쫓아내기 완료 + PC 는 계속 연결', await until(async () => (await text(host, '.pop')).includes('쫓아냈습니다')) && await until(() => host.$('button.share.live')))
+  await host.click('.pop .manage-toggle')
+  await host.waitForSelector('.pop .pw-control input', { timeout: 5000 })
+  check('메인: 비밀번호 관리가 로그인 없이 열림(서브 없음 표시)', (await text(host, '.pop .pw-sub')).includes('없음'))
+  await host.type('.pop .pw-control input', 'ctlpass2')
+  await host.click('.pop .pw-control button')
+  check('리모컨 비밀번호 변경 완료 + PC 는 계속 연결', await until(async () => (await text(host, '.pop')).includes('정했습니다')) && await until(() => host.$('button.share.live')))
+  // 누르지 않아도 바로 튕긴다(옛 주소로 recheck 신호)
+  check('리모컨은 누르지 않아도 바로 비밀번호 화면으로', !!(await remote.waitForSelector('input[name=ctlpw]', { timeout: 6000 }).catch(() => null)))
   await remote.bringToFront()
-  await remote.click('button[title^="다음"]')
-  check('리모컨은 다음 조작에서 막혀 비밀번호 화면으로', !!(await remote.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 15000 }).catch(() => null)))
-  await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await remote.type('input[name=ctlpw]', 'ctlpass1')
   await remote.keyboard.press('Enter')
   check('옛 비밀번호로는 못 들어옴', await until(async () => (await text(remote, '.err')).includes('맞지 않습니다'), 8000))
-  await remote.$eval('input[placeholder="컨트롤 비밀번호"]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
-  await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass2')
+  await remote.$eval('input[name=ctlpw]', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
+  await remote.type('input[name=ctlpw]', 'ctlpass2')
   await remote.keyboard.press('Enter')
   await remote.waitForSelector('.control.remote', { timeout: 10000 })
   const beforeKick = await pgm()
@@ -245,25 +247,58 @@ try {
   check('새 비밀번호로 들어온 리모컨 → PC 따라감(새 주소)', await until(async () => (await pgm()) !== beforeKick))
   check('보기 기기는 그대로 실시간(주소 안 바뀜)', await until(async () => (await viewerCur()).startsWith((await pgm()).split(' · ')[0])))
 
-  // ── 다른 기기(로그인)에서 쫓아내기 → 방송실 PC 는 30초 안에 새 주소로 ──
+  // ── 서브: 나중에 서브 비밀번호 만들기 → [제어] + 서브 비밀번호 = 전체 조작 → 바꾸면 바로 튕김 ──
+  await host.bringToFront()
+  await host.type('.pop .pw-sub input', 'subpass1')
+  await host.click('.pop .pw-sub button')
+  check('서브 비밀번호 만들기 → 설정됨', await until(async () => (await text(host, '.pop .pw-sub')).includes('설정됨')))
+  const sub = await mk('sub', 1400, 900)
+  await sub.goto(`${BASE}/control/${code}`, { waitUntil: 'networkidle0' })
+  await sub.waitForSelector('input[name=ctlpw]', { timeout: 10000 })
+  await sub.type('input[name=ctlpw]', 'subpass1')
+  await sub.keyboard.press('Enter')
+  check('[제어] + 서브 비밀번호 → 전체 컨트롤러 + "서브" 표시', !!(await sub.waitForSelector('aside.side .set-wrap', { timeout: 10000 }).catch(() => null)) && (await text(sub, '.role-tag')) === '서브')
+  check('서브: 📡 에 비밀번호 관리 없음 · "이 기기를 메인으로" 있음', await (async () => { await sub.click('button.share'); await sub.waitForSelector('.pop'); return !(await sub.$('.pop .manage-toggle')) && (await text(sub, '.pop .claim')).includes('이 기기를 메인으로') })())
+  await sub.click('.pop .x')
+  await until(() => sub.$('button.share.live')) // 실시간 연결 뒤에 조작(연결 전 알림은 10초 확인으로만 전달됨)
+  const beforeSub = await pgm()
+  await sub.click('button[title^="이전"]') // 선곡 끝이라 ▶ 는 더 갈 곳이 없음
+  await host.bringToFront()
+  check('서브 ▶ → 메인 PC 도 따라감(서버가 원본)', await until(async () => (await pgm()) !== beforeSub))
+  await host.bringToFront()
+  await host.$eval('.pop .pw-sub input', (e) => { e.value = ''; e.dispatchEvent(new Event('input')) })
+  await host.type('.pop .pw-sub input', 'subpass2')
+  await host.click('.pop .pw-sub button')
+  check('서브 비밀번호 변경 → 서브는 바로 비밀번호 화면(안내 문구)', !!(await sub.waitForSelector('input[name=ctlpw]', { timeout: 8000 }).catch(() => null)) && (await text(sub, '.err')).includes('서브 비밀번호가 바뀌어'))
+  check('쫓겨난 서브 기기엔 선곡이 남지 않음', await sub.evaluate((c) => { const s = JSON.parse(localStorage.getItem('biew.live.v1:' + c) ?? 'null'); return !s || !s.setlist?.length }, code))
+  check('리모컨은 서브 비밀번호 변경에 영향 없음', await until(async () => !!(await remote.$('.control.remote'))))
+  await sub.close()
+
+  // ── 보기 비밀번호 만들기 → 보던 보기 기기는 누르지 않아도 바로 비밀번호 화면 ──
+  await host.type('.pop .pw-view input', 'viewpass1')
+  await host.click('.pop .pw-view button')
+  check('보기 비밀번호 만들기 → 보기 기기 바로 비밀번호 화면', !!(await viewer.waitForSelector('main.join input', { timeout: 8000 }).catch(() => null)))
+  await viewer.type('main.join input', 'viewpass1')
+  await viewer.keyboard.press('Enter')
+  check('새 보기 비밀번호로 다시 보기', await until(async () => (await viewerCur()).startsWith((await pgm()).split(' · ')[0])))
+  await host.click('.pop .x')
+
+  // ── 다른 곳(메인 토큰 — 이 PC 에서 꺼냄)에서 리모컨 비밀번호 변경 → 방송실 PC 는 10초 확인으로 새 주소로 ──
   {
+    const hostTok = await host.evaluate((c) => JSON.parse(localStorage.getItem('biew.host.' + c) ?? '{}').token, code)
     const other = createClient(process.env.SUPABASE_URL, process.env.VITE_SUPABASE_ANON_KEY, { auth: { persistSession: false } })
-    await other.auth.signInWithPassword({ email, password })
-    const k = await other.rpc('kick_remotes', { p_code: code, p_new_control_password: 'ctlpass3' })
-    check('다른 기기에서 쫓아내기', !k.error, k.error?.message)
+    const k = await other.rpc('main_set_password', { p_code: code, p_token: hostTok, p_kind: 'control', p_new: 'ctlpass3' })
+    check('메인 토큰으로 리모컨 비밀번호 변경(앱 밖)', !k.error && k.data?.[0]?.status === 'ok', k.error?.message)
     await remote.bringToFront()
     await remote.click('button[title^="다음"]')
-    await remote.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 15000 })
-    await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass3')
+    await remote.waitForSelector('input[name=ctlpw]', { timeout: 15000 })
+    await remote.type('input[name=ctlpw]', 'ctlpass3')
     await remote.keyboard.press('Enter')
     await remote.waitForSelector('.control.remote', { timeout: 10000 })
     // 실제 방송실처럼 컨트롤러 창을 앞에 둔다(가려진 탭은 브라우저가 타이머를 늦춤)
     await host.bringToFront()
-    console.log('  · 방송실 PC 탭 보임 상태:', await host.evaluate(() => document.visibilityState))
     const t0 = Date.now()
     let followed = false
-    // 다음·이전을 번갈아 — '다음'만 누르면 선곡 끝에 닿아 더 안 바뀌고(noop), PC 가 따라왔어도 실패로 보였다(2026-11-23 원인 확인:
-    // 예전 '가끔 40초 안에 안 따라옴' 기존 문제는 앱이 아니라 이 테스트 문제)
     let turn = 0
     while (Date.now() - t0 < 40000 && !followed) {
       const b = await pgm()
@@ -272,12 +307,18 @@ try {
       if (!followed) await sleep(2000)
     }
     console.log('  · 따라오기까지', Math.round((Date.now() - t0) / 1000) + '초')
-    check('방송실 PC 가 다시 로그인 없이 새 주소로 따라옴(10초 확인)', followed, `${Math.round((Date.now() - t0) / 1000)}초`)
-    check('방송실 PC 에 권한 만료 경고 없음', !(await text(host, '.netwarn')).includes('권한 만료'))
+    check('방송실 PC 가 새 주소로 따라옴(10초 확인)', followed, `${Math.round((Date.now() - t0) / 1000)}초`)
+    check('방송실 PC 에 권한 경고 없음', !(await text(host, '.netwarn')).includes('메인이 아닙니다'))
   }
 
-  // ── 삭제 ──
-  await host.locator('::-p-text(채널 삭제)').click()
+  // ── 삭제 = 메인 + 로그인(이 PC 는 로그아웃 상태 → 로그인 팝업) ──
+  await host.click('button.share')
+  await host.click('.pop .manage-toggle')
+  await host.click('.pop button.del')
+  await host.waitForSelector('.login-dlg input[name=username]', { timeout: 5000 })
+  await host.type('.login-dlg input[name=username]', email)
+  await host.type('.login-dlg input[name=password]', password)
+  await host.click('.login-dlg form.login button')
   check('삭제 → 홈', await host.waitForFunction(() => location.pathname === '/', { timeout: 10000 }).then(() => true).catch(() => false))
   await viewer.reload({ waitUntil: 'networkidle0' })
   check('삭제 후 보기 → 채널 없음', await until(async () => (await text(viewer, 'main')).includes('찾을 수 없습니다')))

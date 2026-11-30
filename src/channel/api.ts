@@ -1,14 +1,16 @@
 /**
  * 인터넷 송출(채널) 서버 API — supabase/migrations/2026111*_channel*.sql 의 테이블·RPC 래퍼.
- * - 만들기/목록/삭제/리모컨 쫓아내기/보기 비밀번호 변경/호스트 토큰 발급: 로그인한 소유 계정(로그인은 이 기기에 저장 — lib/supabase.ts)
- * - 호스트(PC): 호스트 토큰으로 상태 읽기/올리기(host_join / host_set_state) — 로그인 불필요
- * - 리모컨/보기: join_control / join_view 로 입장(비밀번호 → 기기 토큰 저장), 리모컨 명령은 서버가 적용(remote_command)
+ * 역할(2026-11-30, 마이그레이션 20261130000000_roles): 보기 / 리모컨 / 서브 / 메인. 로그인은 조작 권한이 아니다.
+ * - 만들기·목록: 로그인. 만든 기기가 메인(issue_host_token — 메인이 없을 때 한 번만)
+ * - 메인·서브(호스트 토큰): 상태 읽기/올리기(host_join / host_set_state) — 로그인 불필요
+ * - 메인만: 비밀번호 관리(main_set_password), 채널 삭제(main_delete_channel, 로그인도)
+ * - [제어]: join_control — 서브 비밀번호면 서브(토큰은 호스트 기록에), 리모컨 비밀번호면 리모컨. 보기: join_view
  * 송출 상태의 원본은 서버(channels.state). 로컬 송출(/local)은 이 모듈과 무관하다.
  */
 import { supabase } from '@/lib/supabase'
 import type { LiveState } from '@shared/types'
 import type { Command } from '@/sync/SyncTransport'
-import { isLiveState, normalizeLive } from '@/live/persistence'
+import { isLiveState, normalizeLive, loadHost } from '@/live/persistence'
 
 export interface ChannelRow { code: string; title: string; has_view_password: boolean; created_at: string; updated_at: string }
 export type Kind = 'control' | 'view'
@@ -20,6 +22,9 @@ export interface Join {
   controlTopic: string | null
   viewTopic: string | null
   state: LiveState | null
+  /** [제어] 입장 결과 역할. 서브면 token 이 서브 토큰(호스트 기록에 저장 — 리모컨 토큰 자리에 넣지 않는다) */
+  role?: 'control' | 'sub' | null
+  token?: string | null
   error?: string
 }
 
@@ -73,12 +78,13 @@ export const viewPath = (code: string) => (NUM_CODE.test(code) ? `/${code}` : `/
 export const controlPath = (code: string) => (NUM_CODE.test(code) ? `/${code}/control` : `/control/${code}`)
 
 // ── 소유 계정 ─────────────────────────────────────────
-export async function createChannel(title: string, controlPassword: string, viewPassword: string): Promise<{ code?: string; error?: string }> {
+export async function createChannel(title: string, controlPassword: string, viewPassword: string, subPassword = ''): Promise<{ code?: string; error?: string }> {
   if (!supabase) return { error: NO_SUPABASE }
   const { data, error } = await supabase.rpc('create_channel', {
     p_title: title,
     p_control_password: controlPassword,
     p_view_password: viewPassword || null,
+    p_sub_password: subPassword || null,
   })
   if (error) return { error: friendly(error.message) }
   return { code: data as string }
@@ -108,20 +114,9 @@ export async function listPublicChannels(): Promise<{ rows: PublicChannel[]; err
   return error ? { rows: [], error: error.message } : { rows: (data ?? []) as PublicChannel[] }
 }
 
-/**
- * 채널 삭제 = 만든 계정으로 로그인만 되어 있으면(RLS owner = auth.uid()) 어느 기기에서든. 기기(호스트 토큰)는 보지 않는다.
- * RLS 는 남의 채널·이미 없는 채널을 오류 없이 0건으로 걸러 내므로, 지워진 행 수로 확인한다.
- */
-export async function deleteChannel(code: string): Promise<string | null> {
-  if (!supabase) return NO_SUPABASE
-  const { data, error } = await supabase.from('channels').delete().eq('code', code).select('code')
-  if (error) return error.message
-  return data?.length ? null : '지우지 못했습니다 — 이미 삭제됐거나, 이 채널을 만든 계정으로 로그인하지 않았습니다'
-}
-
 export interface HostGrant { token: string; title: string; controlTopic: string; viewTopic: string; state: LiveState | null }
 
-/** 소유 계정(로그인)으로 이 PC 용 호스트 토큰 발급 + 서버 현재 상태 */
+/** 만든 직후 이 기기를 메인으로(채널에 메인이 아직 없을 때만 — 서버가 확인) */
 export async function issueHostToken(code: string): Promise<{ grant?: HostGrant; error?: string }> {
   if (!supabase) return { error: NO_SUPABASE }
   const { data, error } = await supabase.rpc('issue_host_token', { p_code: code })
@@ -130,32 +125,65 @@ export async function issueHostToken(code: string): Promise<{ grant?: HostGrant;
   return { grant: { token: r.token, title: r.title, controlTopic: r.control_topic, viewTopic: r.view_topic, state: asState(r.state) } }
 }
 
+// ── 메인 전용(호스트 토큰이 메인일 때만 — 서버가 확인) ─────────────────────
+export type PwKind = 'control' | 'sub' | 'view'
+export interface PwResult { status: 'ok' | 'not_found' | 'token_rejected' | 'error'; error?: string; hasSub?: boolean; hasView?: boolean }
 /**
- * 리모컨 모두 쫓아내기 = 컨트롤 비밀번호 변경(새 비밀번호 필수, 기존과 같으면 거부).
- * 리모컨 입장 토큰 전부 무효 + 리모컨 실시간 주소 재발급. 호스트 PC·보기 기기는 그대로(PC 는 새 주소로 다시 연결).
+ * 비밀번호 설정·변경·없애기(newPw 가 비면 없애기 — 서브·보기만). 그 역할의 기기 토큰은 모두 무효 + 실시간 주소 새로
+ * → 부른 쪽이 옛 주소로 'recheck' 를 보내 그 기기들이 바로 다시 확인하게 한다(channel/sync.ts sendRecheck).
  */
-export async function kickRemotes(code: string, newControlPassword: string): Promise<string | null> {
-  if (!supabase) return NO_SUPABASE
-  const { error } = await supabase.rpc('kick_remotes', { p_code: code, p_new_control_password: newControlPassword })
-  return error ? friendly(error.message) : null
+export async function mainSetPassword(code: string, token: string, kind: PwKind, newPw: string): Promise<PwResult> {
+  if (!supabase) return { status: 'error', error: NO_SUPABASE }
+  const { data, error } = await supabase.rpc('main_set_password', { p_code: code, p_token: token, p_kind: kind, p_new: newPw || null })
+  if (error) return { status: 'error', error: friendly(error.message) }
+  const r = (data as { status: PwResult['status']; has_sub: boolean; has_view: boolean }[] | null)?.[0]
+  if (!r) return { status: 'error', error: '응답이 없습니다' }
+  return { status: r.status, hasSub: r.has_sub, hasView: r.has_view }
 }
 
-/** 보기 비밀번호 설정/변경(보기 기기 다시 입력 필요) 또는 없애기(null — 누구나 번호로). 호스트 PC 는 그대로 */
-export async function setViewPassword(code: string, newViewPassword: string | null): Promise<string | null> {
-  if (!supabase) return NO_SUPABASE
-  const { error } = await supabase.rpc('set_view_password', { p_code: code, p_new_view_password: newViewPassword || null })
-  return error ? friendly(error.message) : null
+export type MainStatus = 'ok' | 'login_required' | 'not_found' | 'not_owner' | 'token_rejected' | 'error'
+const mainMsg: Record<MainStatus, string | null> = {
+  ok: null,
+  login_required: '로그인이 필요합니다',
+  not_found: '채널이 없습니다(이미 삭제됨)',
+  not_owner: '이 채널을 만든 계정으로 로그인해야 합니다',
+  token_rejected: '이 기기에 권한이 없습니다',
+  error: '서버에 연결할 수 없습니다',
+}
+export const mainError = (s: MainStatus) => mainMsg[s]
+async function mainCall(fn: string, args: Record<string, unknown>): Promise<MainStatus> {
+  if (!supabase) return 'error'
+  const { data, error } = await supabase.rpc(fn, args)
+  return error ? 'error' : ((Object.keys(mainMsg).includes(data as string) ? data : 'error') as MainStatus)
+}
+/** 채널 삭제 = 메인 기기(호스트 토큰) + 로그인(만든 계정) */
+export const mainDeleteChannel = (code: string, token: string) => mainCall('main_delete_channel', { p_code: code, p_token: token })
+/** 이 기기(서브)를 메인으로 — 로그인(만든 계정) + 서브 토큰. 예전 메인은 권한을 잃는다 */
+export const claimMain = (code: string, token: string) => mainCall('claim_main', { p_code: code, p_token: token })
+
+/** 관리자(숨은 입구): 로그인 + 관리자 비밀번호 → 이 기기를 그 채널의 메인으로 */
+export async function adminClaimMain(code: string, password: string): Promise<{ status: string; grant?: HostGrant }> {
+  if (!supabase) return { status: 'error' }
+  const { data, error } = await supabase.rpc('admin_claim_main', { p_code: code, p_password: password })
+  const r = (data as { status: string; token: string; title: string; control_topic: string; view_topic: string; state: unknown }[] | null)?.[0]
+  if (error || !r) return { status: 'error' }
+  if (r.status !== 'ok') return { status: r.status }
+  return { status: 'ok', grant: { token: r.token, title: r.title, controlTopic: r.control_topic, viewTopic: r.view_topic, state: asState(r.state) } }
 }
 
 // ── 호스트(PC): 호스트 토큰으로, 로그인 불필요 ─────────────────────────
 export type HostStatus = 'ok' | 'not_found' | 'token_rejected' | 'stale' | 'invalid' | 'error'
 
-export async function hostJoin(code: string, token: string): Promise<{ status: HostStatus; title?: string; controlTopic?: string; viewTopic?: string; state?: LiveState | null }> {
+export interface HostJoin { status: HostStatus; title?: string; controlTopic?: string; viewTopic?: string; state?: LiveState | null; role?: 'main' | 'sub'; hasSub?: boolean; hasView?: boolean }
+export async function hostJoin(code: string, token: string): Promise<HostJoin> {
   if (!supabase) return { status: 'error' }
   const { data, error } = await supabase.rpc('host_join', { p_code: code, p_token: token })
-  const r = (data as { status: HostStatus; title: string; control_topic: string; view_topic: string; state: unknown }[] | null)?.[0]
+  const r = (data as { status: HostStatus; title: string; control_topic: string; view_topic: string; state: unknown; role?: string; has_sub?: boolean; has_view?: boolean }[] | null)?.[0]
   if (error || !r) return { status: 'error' }
-  return { status: r.status, title: r.title, controlTopic: r.control_topic, viewTopic: r.view_topic, state: asState(r.state) }
+  return {
+    status: r.status, title: r.title, controlTopic: r.control_topic, viewTopic: r.view_topic, state: asState(r.state),
+    role: r.role === 'sub' ? 'sub' : r.role === 'main' ? 'main' : undefined, hasSub: r.has_sub ?? undefined, hasView: r.has_view ?? undefined,
+  }
 }
 
 /** 상태 올리기. 'stale' = 그 사이 서버가 더 새로움(리모컨이 바꿈). force = 다시 연결된 PC 기준으로 덮어씀 */
@@ -185,6 +213,7 @@ interface RawJoin {
   view_topic: string | null
   token: string | null
   state: unknown
+  role?: string | null
 }
 
 async function join(kind: Kind, code: string, password?: string): Promise<Join> {
@@ -194,12 +223,19 @@ async function join(kind: Kind, code: string, password?: string): Promise<Join> 
   const { data, error } = await supabase.rpc(kind === 'control' ? 'join_control' : 'join_view', {
     p_code: code,
     p_password: password || null,
-    p_token: getToken(kind, code),
+    // 보기: 보기 토큰이 없으면 리모컨·서브·메인 토큰으로(리모컨 이상은 볼 수 있다 — 리모컨 PC 의 [송출 창 열기])
+    p_token: kind === 'view' ? viewerToken(code) : getToken(kind, code),
   })
   const r = (data as RawJoin[] | null)?.[0]
   if (error || !r) return { ...empty, error: error?.message ?? '응답이 없습니다' }
-  if (r.status === 'token_rejected') forgetToken(kind, code)
-  if (r.status === 'ok' && r.token) setToken(kind, code, r.token)
+  if (r.status === 'token_rejected') {
+    const usedView = kind === 'view' && !!getToken('view', code)
+    forgetToken(kind, code)
+    // 옛 보기 토큰이 거부됐어도 리모컨·서브·메인 토큰이 있으면 그것으로 한 번 더(리모컨 PC 의 송출 창이 괜히 꺼지지 않게)
+    if (usedView && viewerToken(code)) return join(kind, code, password)
+  }
+  const sub = kind === 'control' && r.role === 'sub'
+  if (r.status === 'ok' && r.token && !sub) setToken(kind, code, r.token)
   if (password) {
     if (r.status === 'bad_password') {
       const l = readLock(kind, code)
@@ -208,7 +244,15 @@ async function join(kind: Kind, code: string, password?: string): Promise<Join> 
       if (fails >= LOCK_FAILS) return { ...empty, status: 'locked' }
     } else if (r.status === 'ok') writeLock(kind, code, null)
   }
-  return { status: r.status, title: r.title, controlTopic: r.control_topic ?? null, viewTopic: r.view_topic, state: asState(r.state) }
+  return {
+    status: r.status, title: r.title, controlTopic: r.control_topic ?? null, viewTopic: r.view_topic, state: asState(r.state),
+    role: r.role === 'sub' ? 'sub' : r.role === 'control' ? 'control' : null, token: sub ? r.token : null,
+  }
+}
+
+/** 보기에 쓸 토큰: 보기 토큰 → 리모컨 토큰 → 이 기기의 메인·서브 토큰 */
+export function viewerToken(code: string): string | null {
+  return getToken('view', code) ?? getToken('control', code) ?? loadHost(code)?.token ?? null
 }
 
 export const joinControl = (code: string, password?: string) => join('control', code, password)
@@ -220,6 +264,8 @@ function friendly(msg: string): string {
   if (/login required|permission denied/.test(msg)) return '로그인이 필요합니다'
   if (/not found/.test(msg)) return '채널을 찾을 수 없거나 이 계정의 채널이 아닙니다'
   if (/same password/.test(msg)) return '지금과 다른 비밀번호를 입력하세요'
+  if (/sub equals control/.test(msg)) return '서브 비밀번호는 리모컨 비밀번호와 달라야 합니다'
+  if (/main exists/.test(msg)) return '이 채널에는 이미 메인 기기가 있습니다'
   return msg
 }
 

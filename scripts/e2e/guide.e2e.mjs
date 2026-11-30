@@ -28,7 +28,7 @@ try {
   await p.keyboard.press('ArrowLeft')
   check('← = 이전 단계', await until(async () => (await title()) === t1))
   const n = await p.$$eval('.guide-dlg .dots button', (b) => b.length)
-  check('PC: 6단계(단축키 포함)', n === 6, String(n))
+  check('PC: 7단계(단축키 포함)', n === 7, String(n))
   await p.evaluate(() => history.back())
   check('뒤로가기 = 안내만 닫힘(홈 그대로)', await until(async () => !(await shown())) && (await p.evaluate(() => location.pathname)) === '/')
 
@@ -39,7 +39,7 @@ try {
   await p.click('.guide-btn')
   check('홈 [사용 안내] 버튼 → 열림', await until(shown))
   await p.click('.guide-dlg .never')
-  check('[다시 보지 않기] → 닫힘 + 저장', await until(async () => !(await shown())) && (await p.evaluate(() => localStorage.getItem('biew.guide.v1'))) === '1')
+  check('[다시 보지 않기] → 닫힘 + 저장', await until(async () => !(await shown())) && (await p.evaluate(() => localStorage.getItem('biew.guide.v1'))) === '2')
   await p.evaluate(() => sessionStorage.clear())
   await p.goto(BASE + '/?guide=auto', { waitUntil: 'networkidle0' })
   await sleep(400)
@@ -47,7 +47,7 @@ try {
   await p.click('.guide-btn')
   check('그래도 버튼으로는 열림', await until(shown))
   check('열린 안내엔 [자동으로 다시 보기]', (await p.$eval('.guide-dlg .never', (b) => b.textContent)).includes('자동으로 다시'))
-  for (let i = 0; i < 5; i++) await p.click('.guide-dlg footer .primary')
+  for (let i = 0; i < 6; i++) await p.click('.guide-dlg footer .primary')
   check('마지막 단계 [닫기]', (await p.$eval('.guide-dlg footer .primary', (b) => b.textContent)).trim() === '닫기')
   await p.click('.guide-dlg footer .primary')
   check('[닫기] → 닫힘', await until(async () => !(await shown())))
@@ -81,7 +81,7 @@ try {
   const box = await m.$eval('.guide-dlg', (e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height } })
   check('폰: 전체 화면', box.w === 280 && box.h >= 630, JSON.stringify(box))
   const steps = await m.$$eval('.guide-dlg .dots button', (b) => b.length)
-  check('폰: 5단계(단축키 없음)', steps === 5, String(steps))
+  check('폰: 6단계(단축키 없음)', steps === 6, String(steps))
   let over = []
   for (let i = 0; i < steps; i++) {
     const o = await m.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.guide-dlg *')].some((e) => e.getBoundingClientRect().right > innerWidth + 1))

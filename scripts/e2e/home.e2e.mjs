@@ -53,8 +53,8 @@ try {
   check('검색: 공개 아닌 B 는 공개 탭에 안 나옴', await until(async () => (await listText()).includes('조건에 맞는 채널이 없습니다')))
   await typeSearch('')
 
-  check('공개 채널 카드: 입장 버튼 2개(보기·리모컨)', (await p.$$eval('li.ch', (lis, t) => [...(lis.find((x) => x.textContent?.includes(t))?.querySelectorAll('.ch-go button') ?? [])].map((b) => b.textContent?.trim()).join('|'), A_T)) === '보기|리모컨')
-  check('"리모컨" → 컨트롤 비밀번호 화면', (await cardBtn(A_T, '.ch-go button', '리모컨')) && !!(await p.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 8000 }).catch(() => null)))
+  check('공개 채널 카드: 입장 버튼 2개(보기·제어)', (await p.$$eval('li.ch', (lis, t) => [...(lis.find((x) => x.textContent?.includes(t))?.querySelectorAll('.ch-go button') ?? [])].map((b) => b.textContent?.trim()).join('|'), A_T)) === '보기|제어')
+  check('"제어" → 비밀번호 화면', (await cardBtn(A_T, '.ch-go button', '제어')) && !!(await p.waitForSelector('input[name=ctlpw]', { timeout: 8000 }).catch(() => null)))
   await p.goto(BASE + '/', { waitUntil: 'networkidle0' })
   await until(async () => (await listText()).includes(A_T))
   await cardBtn(A_T, '.ch-go button', '보기')
@@ -70,8 +70,8 @@ try {
   check('번호 입력칸으로 B 보기(비밀번호 없음)', await until(async () => (await p.$eval('body', (b) => b.textContent ?? '')).includes('송출 대기 중')))
   // A 리모컨
   await p.goto(`${BASE}${A.match(/^\d{6}$/) ? `/${A}/control` : `/control/${A}`}`, { waitUntil: 'networkidle0' })
-  await p.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 8000 })
-  await p.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await p.waitForSelector('input[name=ctlpw]', { timeout: 8000 })
+  await p.type('input[name=ctlpw]', 'ctlpass1')
   await p.keyboard.press('Enter')
   await p.waitForSelector('.control.remote', { timeout: 8000 })
 

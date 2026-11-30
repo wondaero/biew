@@ -32,7 +32,7 @@ try {
   const remote = await (await browser.createBrowserContext()).newPage()
   await remote.setViewport({ width: 390, height: 844 })
   await remote.goto(`${BASE}/${code}/control`, { waitUntil: 'networkidle0' })
-  await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1'); await remote.keyboard.press('Enter')
+  await remote.type('input[name=ctlpw]', 'ctlpass1'); await remote.keyboard.press('Enter')
   await remote.waitForSelector('.control.remote', { timeout: 10000 })
   await sleep(1500)
   const times = []

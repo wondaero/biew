@@ -88,8 +88,8 @@ try {
   const remote = await (await browser.createBrowserContext()).newPage()
   await remote.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await remote.goto(`${BASE}/${code}/control`, { waitUntil: 'networkidle0' })
-  await remote.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 10000 })
-  await remote.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await remote.waitForSelector('input[name=ctlpw]', { timeout: 10000 })
+  await remote.type('input[name=ctlpw]', 'ctlpass1')
   await remote.keyboard.press('Enter')
   await remote.waitForSelector('.control.remote', { timeout: 10000 })
   check('리모컨: 카드 3장 그림 받음', await until(async () => (await loadedImgs(remote, '[data-item="1"] .card .thumb img')).length === 3))
@@ -129,7 +129,7 @@ try {
   check('선곡에서 빼면 그 항목 그림 바로 삭제(나머지 그대로)', await until(async () => (await rows(key2)) === 0 && (await rows()) === 6), `rows=${await rows()}`)
 
   // 채널 삭제 → 함께 삭제
-  await owner.from('channels').delete().eq('code', code)
+  await owner.rpc('main_delete_channel', { p_code: code, p_token: grant.token }) // 삭제 = 메인 + 로그인(2026-11-30)
   check('채널 삭제 → 그림도 0', (await rows()) === 0)
   code = null
 } catch (e) { fail++; console.error('✖ 중단:', e.message) } finally {

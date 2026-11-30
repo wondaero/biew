@@ -4,6 +4,8 @@
  * join_view RPC 로 입장(보기 비밀번호가 있으면 입력, 한 번 맞으면 이 브라우저가 토큰을 기억) → 서버의 현재 상태 + view topic.
  * 이후 Realtime Broadcast 로 따라간다. 탭이 다시 보이거나 재연결되면 서버에서 다시 읽는다(끊긴 동안 놓친 변경 보정).
  * 송출 상태의 원본은 서버라 호스트 PC 가 꺼져 있어도 리모컨이 넘기면 따라간다.
+ * ?out=1 = 리모컨 PC 의 [송출 창 열기](2026-11-30): 늘 송출 화면, 권한이 없어지면 비밀번호 칸 대신 검은 화면(빔에 입력칸이 나가지 않게).
+ * 비밀번호가 바뀌면 메인이 옛 주소로 recheck 신호 → 30초를 기다리지 않고 바로 다시 확인.
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
@@ -25,9 +27,11 @@ import { onStage } from '@/lib/stage'
 
 // 넓은 화면(PC/태블릿)이면 송출 화면 그대로, 폰이면 가사 목록. 폰 가로(높이 작음)는 목록 유지
 const mq = window.matchMedia('(min-width: 900px) and (min-height: 520px)')
-const wide = ref(mq.matches)
+/** 리모컨 PC 의 송출 창(?out=1) — 창 크기와 상관없이 송출 화면 */
+const outMode = new URLSearchParams(location.search).get('out') === '1'
+const wide = ref(mq.matches || outMode)
 const onMq = () => {
-  wide.value = mq.matches
+  wide.value = mq.matches || outMode
   // 폰을 돌려 넓은 화면(송출 화면)이 되면 큰 그림, 좁아지면 작은 그림으로 — 들어와 있을 때만
   if (status.value === 'live' || status.value === 'reconnecting') setMediaSource({ code: code.value, kind: 'view', variant: wide.value ? 'full' : 'thumb', persist: false })
 }
@@ -40,7 +44,7 @@ const status = ref<'loading' | 'live' | 'reconnecting' | 'notfound' | 'error' | 
  * 커서 숨김 · 클릭하면 전체화면 · 화면 꺼짐 방지 · 연결 점은 문제 있을 때만 · 새 버전 알림 안 띄움.
  * (/output 은 같은 PC 컨트롤러에서 BroadcastChannel 로 받아 인터넷 없이 동작 — 이 화면은 서버를 거친다)
  */
-const stage = computed(() => wide.value && status.value !== 'password')
+const stage = computed(() => wide.value && (status.value !== 'password' || outMode))
 watch(stage, (on) => {
   onStage.value = on
   document.documentElement.classList.toggle('is-output', on)
@@ -81,7 +85,8 @@ async function catchUp() {
     if (j.state) hub?.receive(j.state)
     return
   }
-  if (j.status === 'password_required' || j.status === 'token_rejected') { teardown(); status.value = 'password'; return }
+  // 권한이 없어짐 → 보던 가사를 지운다(송출 창이면 검은 화면)
+  if (j.status === 'password_required' || j.status === 'token_rejected') { teardown(); state.value = null; status.value = 'password'; return }
   if (j.status === 'not_found') { status.value = 'notfound'; state.value = null; return }
   if (!state.value) status.value = 'error'
 }
@@ -125,7 +130,7 @@ async function enter(password?: string) {
   // 그림 슬라이드: 보기 = 큰 그림, 기기에 저장 안 함(열 때마다 받음). 호스트가 다 올리면 media-ready 로 알려 줌
   // 폰 가사 목록 = 작은 그림(원본 크기를 전부 받으면 데이터·메모리 낭비), 넓은 화면(송출 화면) = 큰 그림
   setMediaSource({ code: code.value, kind: 'view', variant: wide.value ? 'full' : 'thumb', persist: false })
-  hub = new SyncHub([rt], (s) => { state.value = s; status.value = 'live'; preview.onState(s) }, (m) => { if (m.type === 'media-ready') bumpMedia(); else preview.onMessage(m) })
+  hub = new SyncHub([rt], (s) => { state.value = s; status.value = 'live'; preview.onState(s) }, (m) => { if (m.type === 'media-ready') bumpMedia(); else if (m.type === 'recheck') void catchUp(); else preview.onMessage(m) })
   if (j.state) hub.receive(j.state)
   document.addEventListener('visibilitychange', onVis)
   timer = window.setInterval(() => void catchUp(), 30000)
@@ -181,7 +186,7 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 보기 비밀번호가 필요한 채널 -->
-  <main v-if="status === 'password'" class="join">
+  <main v-if="status === 'password' && !outMode" class="join">
     <form @submit.prevent="enter(pw)">
       <h1>{{ title || '채널' }}</h1>
       <p>보기 비밀번호를 입력하세요.</p>
@@ -194,7 +199,8 @@ onBeforeUnmount(() => {
   <!-- 넓은 화면: 송출 화면(출력과 같은 렌더러)만 전체로 -->
   <div v-else-if="wide" class="stage" @click="goFullscreen" @dblclick="goFullscreen">
     <SlideRender v-if="state" :text="text" :blank="air?.blank ?? false" :style-cfg="preview.style.value ?? state.style" :layer-key="layerKey" :animate="visible" />
-    <p v-if="status === 'notfound'" class="wmsg">채널을 찾을 수 없습니다 — 번호 <b>{{ code }}</b> 가 삭제되었거나 잘못되었습니다.</p>
+    <template v-if="outMode && (status === 'password' || status === 'notfound')"><!-- 송출 창: 권한 없음·채널 없음 = 검은 화면만 --></template>
+    <p v-else-if="status === 'notfound'" class="wmsg">채널을 찾을 수 없습니다 — 번호 <b>{{ code }}</b> 가 삭제되었거나 잘못되었습니다.</p>
     <p v-else-if="!state" class="wmsg">{{ waitText }}</p>
     <!-- 연결 점은 문제가 있을 때만(정상일 땐 송출 화면에 아무것도 안 보이게) -->
     <span v-if="status !== 'live'" class="dot wdot" :class="status" :title="status" />

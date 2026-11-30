@@ -85,7 +85,7 @@ try {
   // 폰 리모컨
   const phone = await (await browser.createBrowserContext()).newPage()
   await phone.goto(`${BASE}/control/${code}`, { waitUntil: 'networkidle0' })
-  await phone.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await phone.type('input[name=ctlpw]', 'ctlpass1')
   await phone.keyboard.press('Enter')
   await phone.waitForSelector('.control.remote', { timeout: 10000 })
   await phone.click('button[title^="다음"]')

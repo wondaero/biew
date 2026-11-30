@@ -7,7 +7,7 @@
  *  - 공개 채널: 보기 비밀번호가 있고 최근 7일 안에 사용된 채널(로그인 불필요, 들어갈 때 보기 비밀번호)
  *  - 제목 검색: 대소문자·띄어쓰기 무시(shared/searchText)
  *  - 새 채널: 누를 때 로그인(로그인은 이 기기에 저장)
- *  - 로그인 중이면 내 계정의 전체 채널(다른 PC 에서 만든 것 포함)도 보이고, 열면 이 PC 가 호스트로 등록된다
+ *  - 로그인 중이면 내 계정의 전체 채널(다른 PC 에서 만든 것 포함)도 보인다. 로그인은 조작 권한이 아니다 — [제어]는 비밀번호(2026-11-30)
  *  - 로컬 송출(/local): 채널·서버 없이 이 PC 하나에서만 송출(예배용 기본). 그 외는 전부 인터넷 송출(채널)
  *  - 곡 다운로드: 곡 전체를 PC 에 저장(그때 로그인). PC 에서 고친 곡은 '서버에 올리기'
  */
@@ -17,15 +17,15 @@ import { session, signOut } from '@/lib/auth'
 import { LOGIN_DOMAIN } from '@shared/loginId'
 import { supabase } from '@/lib/supabase'
 import * as api from '@/channel/api'
-import { listHosts, listVisits, saveHost, forgetChannelLocal, forgetVisit, type VisitRole } from '@/live/persistence'
+import { listHosts, listVisits, saveHost, loadHost, forgetChannelLocal, forgetVisit, type VisitRole } from '@/live/persistence'
 import { titleMatches } from '@shared/searchText'
 import { requireLogin } from '@/lib/loginPrompt'
 import { useLibrary, loadCache, checkRemote, syncStatus, syncError, lastSync } from '@/library/library'
 import { useSyncDialogs } from '@/control/useSyncDialogs'
 import { isMobileOS } from '@/lib/device'
 
-// 이 기기의 채널: 호스트(PC) 기록 + 리모컨·보기로 들어간 기록
-export type Role = 'host' | VisitRole
+// 이 기기의 채널: 메인·서브 기록 + 리모컨·보기로 들어간 기록. host = 메인(채널을 만든 기기)
+export type Role = 'host' | 'sub' | VisitRole
 export interface DeviceEntry { code: string; title: string; role: Role; at: string; needsLogin: boolean }
 
 export function useHome() {
@@ -38,23 +38,24 @@ export function useHome() {
    */
   const mobile = isMobileOS()
 
-    const ROLE_LABEL: Record<Role, string> = { host: 'PC(호스트)', control: '리모컨', view: '보기' }
+  const ROLE_LABEL: Record<Role, string> = { host: '메인', sub: '서브', control: '리모컨', view: '보기' }
   function loadDevice(): DeviceEntry[] {
-    const hosts = listHosts().map((h) => ({ code: h.code, title: h.title, role: 'host' as Role, at: h.openedAt, needsLogin: !h.token }))
+    // 토큰 없는 메인 기록 = 다른 기기가 메인이 됨(권한 잃음 — PC 송출만 됨)
+    const hosts = listHosts().map((h) => ({ code: h.code, title: h.title, role: (h.role === 'sub' ? 'sub' : 'host') as Role, at: h.openedAt, needsLogin: !h.token }))
     const visits = listVisits().map((v) => ({ code: v.code, title: v.title, role: v.role as Role, at: v.at, needsLogin: false }))
     return [...hosts, ...visits].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
   }
   const device = ref(loadDevice())
-  const hostCodes = computed(() => new Set(device.value.filter((d) => d.role === 'host').map((d) => d.code)))
+  const hostCodes = computed(() => new Set(device.value.filter((d) => d.role === 'host' || d.role === 'sub').map((d) => d.code)))
   const openEntry = (e: DeviceEntry) => router.push(e.role === 'view' ? api.viewPath(e.code) : api.controlPath(e.code))
   /** 확인 없이 이 기기 기록 하나 지우기(호스트 = 선곡·호스트 권한, 리모컨·보기 = 방문 기록·입장 토큰) */
   function forgetSilently(e: Pick<DeviceEntry, 'code' | 'role'>) {
-    if (e.role === 'host') forgetChannelLocal(e.code)
+    if (e.role === 'host' || e.role === 'sub') forgetChannelLocal(e.code)
     else { forgetVisit(e.code, e.role); api.forgetToken(e.role, e.code) }
   }
   function forget(e: DeviceEntry) {
-    const msg = e.role === 'host'
-      ? `"${e.title}" 을(를) 이 기기 목록에서 지울까요?\n이 PC 의 선곡과 호스트 권한이 지워집니다. 서버의 채널은 그대로입니다.`
+    const msg = e.role === 'host' || e.role === 'sub'
+      ? `"${e.title}" 을(를) 이 기기 목록에서 지울까요?\n이 기기의 선곡과 ${e.role === 'host' ? '메인' : '서브'} 권한이 지워집니다.${e.role === 'host' ? ' 메인 권한은 되돌릴 수 없습니다(서브 비밀번호로 다른 기기를 메인으로 지정 가능).' : ''} 서버의 채널은 그대로입니다.`
       : `"${e.title}" 을(를) 이 기기 목록에서 지울까요?\n다음에 들어갈 때 비밀번호를 다시 입력해야 할 수 있습니다.`
     if (!confirm(msg)) return
     forgetSilently(e)
@@ -64,8 +65,8 @@ export function useHome() {
   function forgetAll(code: string, title: string) {
     const roles = device.value.filter((d) => d.code === code)
     if (!roles.length) return
-    const host = roles.some((r) => r.role === 'host')
-    if (!confirm(`"${title}" 을(를) 이 기기 목록에서 지울까요?\n` + (host ? '이 PC 의 선곡과 호스트 권한이 지워집니다. ' : '다음에 들어갈 때 비밀번호를 다시 입력해야 할 수 있습니다. ') + '서버의 채널은 그대로입니다.')) return
+    const main = roles.some((r) => r.role === 'host'), sub = roles.some((r) => r.role === 'sub')
+    if (!confirm(`"${title}" 을(를) 이 기기 목록에서 지울까요?\n` + (main ? '이 기기의 선곡과 메인 권한이 지워집니다. 메인 권한은 되돌릴 수 없습니다(서브 비밀번호로 다른 기기를 메인으로 지정 가능). ' : sub ? '이 기기의 선곡과 서브 권한이 지워집니다. ' : '다음에 들어갈 때 비밀번호를 다시 입력해야 할 수 있습니다. ') + '서버의 채널은 그대로입니다.')) return
     roles.forEach(forgetSilently)
     device.value = loadDevice()
   }
@@ -114,18 +115,22 @@ export function useHome() {
   }
   const delErr = ref<string | null>(null)
   /**
-   * 내 계정의 채널 삭제: 로그인만으로(어느 기기에서 만들었든). 채널을 열지 않으므로 이 기기가 호스트로 등록되지 않는다.
-   * 그 채널을 쓰던 호스트 PC 는 송출(출력 창)은 계속되고 '삭제됨' 표시로 바뀐다(sync.ts hostDeleted).
+   * 채널 삭제 = 메인 기기(이 기기가 그 채널을 만든 기기) + 로그인(만든 계정) — 2026-11-30 사용자 결정.
+   * 그 채널을 쓰던 다른 기기는 송출 창은 계속되고 '삭제됨' 표시로 바뀐다(sync.ts hostDeleted).
    */
-  async function removeRow(r: api.ChannelRow) {
+  async function removeRow(r: { code: string; title: string; updated_at?: string }) {
     delErr.value = null
-    const recent = Date.now() - new Date(r.updated_at).getTime() < RECENT_MS
-    const msg = (recent ? `⚠ 지금 예배 중일 수 있습니다 — ${ago(r.updated_at)} 사용됨\n\n` : '')
-      + `채널 "${r.title}" (${r.code}) 을(를) 삭제할까요?\n마지막 사용: ${ago(r.updated_at)}\n\n`
-      + '폰 리모컨·보기 연결이 모두 끊기고 되돌릴 수 없습니다.\n이 채널을 쓰는 PC 의 출력 창은 마지막 화면을 유지한 채 계속 송출됩니다.'
+    const token = loadHost(r.code)?.role === 'main' ? loadHost(r.code)?.token : null
+    if (!token) { delErr.value = '채널 삭제는 메인 기기(이 채널을 만든 기기)에서만 할 수 있습니다'; return }
+    if (!(await requireLogin('채널을 삭제하려면 이 채널을 만든 계정으로 로그인하세요.'))) return
+    const at = r.updated_at
+    const recent = !!at && Date.now() - new Date(at).getTime() < RECENT_MS
+    const msg = (recent && at ? `⚠ 지금 예배 중일 수 있습니다 — ${ago(at)} 사용됨\n\n` : '')
+      + `채널 "${r.title}" (${r.code}) 을(를) 삭제할까요?${at ? `\n마지막 사용: ${ago(at)}` : ''}\n\n`
+      + '폰 리모컨·서브·보기 연결이 모두 끊기고 되돌릴 수 없습니다.\n이 채널을 쓰는 PC 의 송출 창은 마지막 화면을 유지한 채 계속 송출됩니다.'
     if (!confirm(msg)) return
-    const err = await api.deleteChannel(r.code)
-    if (err) { delErr.value = err; return }
+    const st = await api.mainDeleteChannel(r.code, token)
+    if (st !== 'ok') { delErr.value = api.mainError(st); return }
     forgetChannelLocal(r.code) // 이 기기에 남은 호스트 기록·선곡도
     device.value = loadDevice()
     await Promise.all([loadServer(), loadPublic()])
@@ -159,19 +164,22 @@ export function useHome() {
   const title = ref('')
   const controlPw = ref('')
   const viewPw = ref('')
+  const subPw = ref('')
   const createErr = ref<string | null>(null)
   const creating = ref(false)
   async function create() {
     createErr.value = null
     if (!title.value.trim()) { createErr.value = '채널 제목을 입력하세요'; return }
-    if (controlPw.value.length < 4) { createErr.value = '컨트롤 비밀번호는 4자 이상이어야 합니다'; return }
+    if (controlPw.value.length < 4) { createErr.value = '리모컨 비밀번호는 4자 이상이어야 합니다'; return }
+    if (subPw.value && subPw.value.length < 4) { createErr.value = '서브 비밀번호는 4자 이상이어야 합니다(비우면 서브 없음)'; return }
+    if (subPw.value && subPw.value === controlPw.value) { createErr.value = '서브 비밀번호는 리모컨 비밀번호와 달라야 합니다'; return }
     if (viewPw.value && viewPw.value.length < 4) { createErr.value = '보기 비밀번호는 4자 이상이어야 합니다(비우면 누구나 볼 수 있음)'; return }
     creating.value = true
-    const r = await api.createChannel(title.value.trim(), controlPw.value, viewPw.value)
+    const r = await api.createChannel(title.value.trim(), controlPw.value, viewPw.value, subPw.value)
     if (r.error || !r.code) { creating.value = false; createErr.value = r.error ?? '만들지 못했습니다'; return }
-    // 이 PC 를 호스트로 등록(채널 전용 호스트 토큰). 이후 이 PC 에서는 로그인 없이 열린다
+    // 이 기기 = 메인(채널 전용 토큰). 이후 이 기기에서는 로그인 없이 열린다
     const g = await api.issueHostToken(r.code)
-    saveHost(r.code, { title: title.value.trim(), token: g.grant?.token ?? null, controlTopic: g.grant?.controlTopic ?? null, viewTopic: g.grant?.viewTopic ?? null })
+    saveHost(r.code, { title: title.value.trim(), token: g.grant?.token ?? null, controlTopic: g.grant?.controlTopic ?? null, viewTopic: g.grant?.viewTopic ?? null, role: 'main' })
     creating.value = false
     router.push(api.controlPath(r.code))
   }
@@ -190,7 +198,7 @@ export function useHome() {
   return {
     mobile, ROLE_LABEL, device, hostCodes, openEntry, forget, forgetAll, loadPublic, pub, pubErr, rows, listErr, loadServer,
     who, logout, ago, RECENT_MS, delErr, removeRow, q, fDevice, fPub, fRows, anyList,
-    lib, sync, dlText, creatingOpen, openCreate, title, controlPw, viewPw, createErr, creating, create,
+    lib, sync, dlText, creatingOpen, openCreate, title, controlPw, viewPw, subPw, createErr, creating, create,
     joinRaw, joinCode, joinOk, go, fmt, build, router,
   }
 }

@@ -9,7 +9,7 @@ import { putMedia, getMedia, allMediaIds, removeMedia, allHistorySetlists } from
 import { mediaSlide, naturalCompare, referencedMedia, isMediaSlide, mediaIdOf } from '@shared/media'
 import { uid } from '@/lib/uid'
 import { supabase } from '@/lib/supabase'
-import { getToken } from '@/channel/api'
+import { getToken, viewerToken } from '@/channel/api'
 import { loadHost } from '@/live/persistence'
 
 /** 송출 해상도 상자. 이보다 크면 줄인다(그림 크기·메모리 절약), 작으면 그대로 */
@@ -196,6 +196,7 @@ async function load(id: string, want: 'full' | 'thumb'): Promise<string | null> 
 
 function tokenOf(s: MediaSource): string | null {
   if (s.kind === 'host') return loadHost(s.code)?.token ?? null
+  if (s.kind === 'view') return viewerToken(s.code) // 보기 토큰 → 리모컨·서브·메인 토큰(리모컨 PC 의 송출 창)
   return getToken(s.kind, s.code)
 }
 

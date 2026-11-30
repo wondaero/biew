@@ -12,7 +12,7 @@
 import { ref } from 'vue'
 
 /** 안내 내용 버전 — 역할 설명 등 내용이 크게 바뀌면 +1 */
-export const GUIDE_VERSION = 1
+export const GUIDE_VERSION = 2 // 2 = 역할 재설계(보기·제어 — 메인·서브·리모컨, 2026-11-30)
 const KEY = 'biew.guide.v1'
 const SESSION_KEY = 'biew.guide.shown'
 

@@ -55,28 +55,29 @@ export function saveLive(code: string, s: LiveState) {
 
 // ── 호스트 기록: 이 PC 가 인터넷 송출의 호스트인 채널 ───────────────────
 /**
- * 채널을 만들거나(로그인 상태) 로그인해서 호스트로 연 PC 에만 남는다.
- * token = 채널 전용 호스트 토큰(계정 로그인 아님). 서버에 상태를 올리고 읽는 권한 — 그 채널 하나의 송출만.
- * 로그인과 별개라 로그아웃·오프라인이어도 이 토큰으로 호스트가 된다.
- * "모든 기기 접속 끊기"(어디서 하든)나 30일 미사용이면 서버가 거부 → 이 PC 에서 다시 로그인하면 새 토큰.
+ * 채널을 만든 기기(메인) 또는 서브 비밀번호로 들어온 기기(서브)에만 남는다(2026-11-30 역할 재설계).
+ * token = 채널 전용 토큰(계정 로그인 아님) — 그 채널 하나의 송출 권한. 로그아웃·오프라인이어도 그대로.
+ * 메인 토큰은 만료 없음. 서버가 거부하면(다른 기기가 메인이 됨·서브 비밀번호 변경) 그 기기는 권한을 잃는다(channel/sync.ts hostRevoked).
  */
 export interface HostRecord {
   title: string
   token: string | null
   controlTopic: string | null
   viewTopic: string | null
+  /** main = 채널을 만든 기기(비밀번호 관리·삭제), sub = 서브 비밀번호로 들어옴. 예전 기록은 main */
+  role: 'main' | 'sub'
   openedAt: string
 }
 const HOST = 'biew.host.'
 const DIRTY = 'biew.hostdirty.'
 
-export function saveHost(code: string, r: Omit<HostRecord, 'openedAt'>) {
-  try { localStorage.setItem(HOST + code, JSON.stringify({ ...r, openedAt: new Date().toISOString() })) } catch { /* ignore */ }
+export function saveHost(code: string, r: Omit<HostRecord, 'openedAt' | 'role'> & { role?: HostRecord['role'] }) {
+  try { localStorage.setItem(HOST + code, JSON.stringify({ ...r, role: r.role ?? 'main', openedAt: new Date().toISOString() })) } catch { /* ignore */ }
 }
 /** 일부만 갱신(토큰 무효화·topic 갱신 등) */
 export function patchHost(code: string, patch: Partial<Omit<HostRecord, 'openedAt'>>) {
   const r = loadHost(code)
-  if (r) saveHost(code, { title: r.title, token: r.token, controlTopic: r.controlTopic, viewTopic: r.viewTopic, ...patch })
+  if (r) saveHost(code, { title: r.title, token: r.token, controlTopic: r.controlTopic, viewTopic: r.viewTopic, role: r.role, ...patch })
 }
 export function loadHost(code: string): HostRecord | null {
   try {
@@ -84,7 +85,7 @@ export function loadHost(code: string): HostRecord | null {
     if (!raw) return null
     const r = JSON.parse(raw) as Partial<HostRecord>
     if (typeof r?.title !== 'string') return null
-    return { title: r.title, token: r.token ?? null, controlTopic: r.controlTopic ?? null, viewTopic: r.viewTopic ?? null, openedAt: r.openedAt ?? '' }
+    return { title: r.title, token: r.token ?? null, controlTopic: r.controlTopic ?? null, viewTopic: r.viewTopic ?? null, role: r.role === 'sub' ? 'sub' : 'main', openedAt: r.openedAt ?? '' }
   } catch { return null }
 }
 /** 이 기기에서 호스트로 연 채널 목록(최근 연 순) */

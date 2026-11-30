@@ -113,9 +113,9 @@ try {
   // 리모컨: 비밀번호 화면 → 화면
   const r = await open()
   await r.goto(`${BASE}/control/${code}`, { waitUntil: 'networkidle0' })
-  await r.waitForSelector('input[placeholder="컨트롤 비밀번호"]', { timeout: 8000 })
+  await r.waitForSelector('input[name=ctlpw]', { timeout: 8000 })
   await audit(r, 'remote-password')
-  await r.type('input[placeholder="컨트롤 비밀번호"]', 'ctlpass1')
+  await r.type('input[name=ctlpw]', 'ctlpass1')
   await r.keyboard.press('Enter')
   await r.waitForSelector('.control.remote', { timeout: 8000 })
   await audit(r, 'remote')

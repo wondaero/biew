@@ -8,7 +8,7 @@
  *    채널 만들기는 남김 — 폰·태블릿이 호스트가 되고 빔 PC 는 보기 주소(넓은 화면 = 송출 화면)로 띄울 수 있으므로.
  *  - 좁은 화면은 CSS 로 줄바꿈·카드 1열.
  *  - 채널 카드 그리드: '이 기기의 채널'·'공개 채널'·'내 계정의 채널'을 번호 하나 = 카드 하나로 합치고 탭으로 거른다.
- *    이 기기에서의 역할(이 PC 호스트·리모컨·보기)은 배지로. 입장은 카드의 [보기]·[컨트롤] — 비밀번호·호스트 판단은 들어간 화면이 한다.
+ *    이 기기에서의 역할(메인·서브·리모컨·보기)은 배지로. 입장은 카드의 [보기]·[제어] — 역할은 들어간 화면이 비밀번호로 정한다(2026-11-30).
  *  - 새 채널·번호로 입장은 대화창.
  * 데이터·동작은 useHome.
  */
@@ -29,7 +29,7 @@ import { useHome, type Role } from './useHome'
 
 const {
   mobile, device, pub, pubErr, rows, listErr, who, logout, ago, RECENT_MS, delErr, removeRow, forgetAll,
-  lib, sync, dlText, creatingOpen, openCreate, title, controlPw, viewPw, createErr, creating, create,
+  lib, sync, dlText, creatingOpen, openCreate, title, controlPw, viewPw, subPw, createErr, creating, create,
   joinRaw, joinCode, joinOk, go, fmt, build, router,
 } = useHome()
 
@@ -68,7 +68,7 @@ const cards = computed<Card[]>(() => {
     c.title = r.title; c.mine = r; c.locked = r.has_view_password
     c.at = later(c.at, r.updated_at)
   }
-  const order: Role[] = ['host', 'control', 'view']
+  const order: Role[] = ['host', 'sub', 'control', 'view']
   for (const c of m.values()) c.roles.sort((a, b) => order.indexOf(a) - order.indexOf(b))
   return [...m.values()].sort((a, b) => b.at.localeCompare(a.at))
 })
@@ -94,23 +94,17 @@ const shown = computed(() => {
   return cards.value.filter((c) => inTab(c, tab.value) && (titleMatches(c.title, q.value) || (digits.length >= 2 && c.code.includes(digits))))
 })
 
-const ROLE_TEXT: Record<Role, string> = { host: mobile ? '이 기기 호스트' : '이 PC 호스트', control: '리모컨', view: '보기' }
+const ROLE_TEXT: Record<Role, string> = { host: mobile ? '이 기기 메인' : '이 PC 메인', sub: '서브', control: '리모컨', view: '보기' }
 /** 숫자 번호는 세 자리씩 띄워(불러 주기 쉽게). 예전 영문 번호는 그대로 */
 const showCode = (c: string) => (api.isNumericCode(c) ? `${c.slice(0, 3)} ${c.slice(3)}` : c)
-/** 컨트롤 버튼: 이 PC 가 호스트면 바로 송출 화면, 내 계정 채널이면 이 PC 를 호스트로 등록해 연다(폰 화면 '내 계정의 채널'과 같은 규칙), 그 밖엔 리모컨(비밀번호) */
-const isHost = (c: Card) => c.roles.includes('host')
-/** 버튼 이름은 [보기]·[제어] 두 가지로 통일(2026-11-22 사용자 결정 — 송출 열기/이 PC 로 열기/컨트롤이 헷갈림). 어떤 역할로 열리는지는 배지·툴팁으로 */
-const ctlTitle = (c: Card) => (isHost(c) ? '이 PC 에서 송출 조작(호스트)' : c.mine ? (mobile ? '호스트(송출 기기)로 쓸지 리모컨으로 쓸지 고릅니다' : '이 PC 를 이 채널의 송출 PC(호스트)로 등록하고 조작합니다') : '리모컨으로 조작(컨트롤 비밀번호)')
 /**
- * 내 계정 채널은 PC 에선 바로 호스트(?as=host — 예전 '내 계정의 채널' 규칙). 폰·태블릿은 묻는다(ControlGate 의 호스트/리모컨 고르기) —
- * 버튼 설명(title)이 터치에선 안 보여, 리모컨으로 쓰려던 폰이 모르는 새 두 번째 호스트가 되지 않게.
+ * 버튼은 [보기]·[제어] 두 개(2026-11-30 사용자 결정). [제어]의 역할은 들어간 화면이 정한다:
+ * 이 기기가 메인·서브면 바로, 아니면 비밀번호(서브 비밀번호 = 서브, 리모컨 비밀번호 = 리모컨). 로그인은 상관없다.
  */
-/**
- * 버튼 이름 = 실제로 열리는 역할(2026-11-26 사용자 결정 — [제어]를 누르면 '리모컨'·'호스트'가 떠서 같은 것인지 헷갈림):
- * 이 PC 가 호스트이거나 PC 에서 내 계정 채널(바로 호스트로 열림) = [송출], 그 밖 = [리모컨](폰의 내 계정 채널은 열 때 호스트/리모컨을 묻는다)
- */
-const ctlLabel = (c: Card) => (isHost(c) || (c.mine && !mobile) ? '송출' : '리모컨')
-const openCtl = (c: Card) => router.push(api.controlPath(c.code) + (!isHost(c) && c.mine && !mobile ? '?as=host' : ''))
+const isMain = (c: Card) => c.roles.includes('host')
+const isHost = (c: Card) => isMain(c) || c.roles.includes('sub')
+const ctlTitle = (c: Card) => (isMain(c) ? '이 기기는 메인 — 바로 전체 조작' : c.roles.includes('sub') ? '이 기기는 서브 — 바로 조작' : '비밀번호로 조작(리모컨 비밀번호 = 넘기기·BLANK·FREEZE, 서브 비밀번호 = 전체)')
+const openCtl = (c: Card) => router.push(api.controlPath(c.code))
 const recent = (c: Card) => !!c.at && Date.now() - new Date(c.at).getTime() < RECENT_MS
 
 // 사용 안내: 처음(또는 안내 버전이 바뀐 뒤) 홈을 열면 자동으로 한 번 — [다시 보지 않기]를 누르면 안 뜸(src/lib/guide.ts)
@@ -167,7 +161,7 @@ function closeDialogs() { if (!creating.value) creatingOpen.value = false; joinO
       />
       <div class="row">
         <button type="submit" :disabled="!joinOk">보기</button>
-        <button type="button" :disabled="!joinOk" @click="go('control')">리모컨</button>
+        <button type="button" :disabled="!joinOk" title="비밀번호로 조작(리모컨 또는 서브)" @click="go('control')">제어</button>
       </div>
     </form>
 
@@ -220,16 +214,17 @@ function closeDialogs() { if (!creating.value) creatingOpen.value = false; joinO
           </div>
           <div class="ch-meta">
             <span v-if="c.at"><i v-if="recent(c)" class="dot" title="3시간 안에 사용됨 — 지금 예배 중일 수 있음" />{{ ago(c.at) }} 사용 · {{ fmt(c.at) }}</span>
-            <span v-if="c.needsLogin" class="warn-s">폰·보기 연결하려면 로그인 필요</span>
+            <span v-if="c.needsLogin" class="warn-s">이 기기의 메인 권한 없음(다른 기기가 메인)</span>
           </div>
           <div class="ch-go">
             <button @click="router.push(api.viewPath(c.code))">보기</button>
-            <button class="ctl" :class="{ primary: isHost(c) }" :title="ctlTitle(c)" @click="openCtl(c)">{{ ctlLabel(c) }}</button>
+            <button class="ctl" :class="{ primary: isHost(c) }" :title="ctlTitle(c)" @click="openCtl(c)">제어</button>
           </div>
-          <div v-if="c.roles.length || (c.mine && session)" class="ch-more">
+          <div v-if="c.roles.length" class="ch-more">
             <!-- 보통 크기 버튼(14px — 작은 버튼 없애기 규칙). 삭제는 확인창을 거치는 위험 동작이라 danger-line -->
             <button v-if="c.roles.length" class="quiet forget" :title="`${mobile ? '이 기기' : '이 PC'}에 남은 기록(선곡·입장 정보)만 지웁니다. 서버의 채널은 그대로`" @click="forgetAll(c.code, c.title)">목록에서 지우기</button>
-            <button v-if="c.mine && session" class="danger-line del" title="서버에서 채널 삭제(되돌릴 수 없음)" @click="removeRow(c.mine!)">채널 삭제</button>
+            <!-- 삭제 = 메인 기기 + 로그인(2026-11-30) — 메인 기기에서만 보인다(누르면 로그인을 묻는다) -->
+            <button v-if="isMain(c) && !c.needsLogin" class="danger-line del" title="서버에서 채널 삭제(되돌릴 수 없음) — 메인 기기 + 로그인" @click="removeRow({ code: c.code, title: c.title, updated_at: c.mine?.updated_at ?? c.at })">채널 삭제</button>
           </div>
         </li>
       </ul>
@@ -245,9 +240,11 @@ function closeDialogs() { if (!creating.value) creatingOpen.value = false; joinO
       <form v-if="creatingOpen" class="hd-dlg m-full" @submit.prevent="create">
         <h3>새 채널 <button type="button" class="x" aria-label="닫기" :disabled="creating" @click="creatingOpen = false">✕</button></h3>
         <input ref="firstInput" v-model="title" placeholder="채널 제목 (예: 주일 2부)" maxlength="60" />
-        <input v-model="controlPw" type="password" placeholder="컨트롤 비밀번호 (필수, 4자 이상)" autocomplete="new-password" />
-        <input v-model="viewPw" type="password" placeholder="보기 비밀번호 (선택)" autocomplete="new-password" />
-        <p class="muted">보기 비밀번호를 정하면 홈의 <b>공개</b> 목록에 7일간 제목이 보입니다(들어갈 땐 비밀번호 필요). 비우면 목록에 안 뜨지만, <b>번호(숫자 6자리)만 알면 누구나 볼 수 있습니다.</b> 공개되는 채널은 컨트롤 비밀번호를 6자 이상으로 권장합니다.</p>
+        <input v-model="controlPw" name="ctlpw" type="password" placeholder="리모컨 비밀번호 (필수, 4자 이상)" autocomplete="new-password" />
+        <input v-model="subPw" name="subpw" type="password" placeholder="서브 비밀번호 (선택 — 없으면 서브 없음)" autocomplete="new-password" />
+        <input v-model="viewPw" name="viewpw" type="password" placeholder="보기 비밀번호 (선택)" autocomplete="new-password" />
+        <p class="muted"><b>이 기기가 메인</b>(전체 조작·비밀번호 관리·삭제)이 됩니다. 다른 기기는 [제어]에서 <b>리모컨 비밀번호</b>(넘기기·BLANK·FREEZE) 또는 <b>서브 비밀번호</b>(삭제·비밀번호 관리 빼고 전체)를 넣습니다. 서브 비밀번호는 이 기기를 잃어버렸을 때 되찾는 데도 쓰이며, 나중에 📡 채널에서 만들 수 있습니다.</p>
+        <p class="muted">보기 비밀번호를 정하면 홈의 <b>공개</b> 목록에 7일간 제목이 보입니다(들어갈 땐 비밀번호 필요). 비우면 목록에 안 뜨지만, <b>번호(숫자 6자리)만 알면 누구나 볼 수 있습니다.</b></p>
         <p v-if="createErr" class="err">{{ createErr }}</p>
         <button class="primary" :disabled="creating">{{ creating ? '만드는 중…' : '채널 만들기' }}</button>
       </form>
@@ -267,7 +264,7 @@ function closeDialogs() { if (!creating.value) creatingOpen.value = false; joinO
         />
         <div class="row">
           <button type="submit" :disabled="!joinOk">보기</button>
-          <button type="button" :disabled="!joinOk" @click="go('control')">리모컨</button>
+          <button type="button" :disabled="!joinOk" title="비밀번호로 조작(리모컨 또는 서브)" @click="go('control')">제어</button>
         </div>
       </form>
     </div>
@@ -315,6 +312,7 @@ h2 { margin: 0; font-size: 15px; }
 .ch-badges { display: flex; flex-wrap: wrap; gap: 4px; min-height: 18px; }
 .role, .tag { font-size: 11px; padding: 1px 7px; border-radius: 4px; background: #3a3a46; color: #ddd; }
 .role.host { background: #11291a; color: var(--live); }
+.role.sub { background: #11202b; color: #9fd0ff; }
 .tag { background: none; border: 1px solid var(--line); color: var(--muted); }
 .ch-meta { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
 .dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--live); vertical-align: 1px; }

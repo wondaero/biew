@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 로컬 송출 → 인터넷 송출 전환(반대 방향은 없음 — 인터넷 송출은 끊겨도 PC 송출이 계속되므로).
- * 순서: 채널 이름·비밀번호 → 로그인 → 채널 생성 + 이 PC 를 호스트로 등록 →
+ * 순서: 채널 이름·비밀번호 → 로그인 → 채널 생성 + 이 PC 가 메인 →
  *       지금 송출(선곡·위치·FREEZE·출력 설정)을 그대로 옮김 → 출력 창은 화면을 유지한 채 새 채널로 갈아탐 → 📡 창 열기.
  * 로컬 송출의 선곡은 옮겨 갔으므로 비운다(출력 설정은 유지).
  */
@@ -25,17 +25,19 @@ const d = new Date()
 const title = ref(`${d.getMonth() + 1}/${d.getDate()} 예배`)
 const controlPw = ref('')
 const viewPw = ref('')
+const subPw = ref('')
 type Step = 'form' | 'working'
 const step = ref<Step>('form')
 // 뒤로가기 = 닫기. 옮기는 중(working)엔 닫지 않는다(✕ 도 숨김)
 useBackClose(() => true, () => { if (step.value !== 'working') emit('close') })
 const err = ref<string | null>(null)
-const valid = computed(() => title.value.trim().length > 0 && controlPw.value.length >= 4 && (!viewPw.value || viewPw.value.length >= 4))
+const valid = computed(() => title.value.trim().length > 0 && controlPw.value.length >= 4 && (!viewPw.value || viewPw.value.length >= 4) && (!subPw.value || subPw.value.length >= 4))
 
 function next() {
   err.value = null
   if (!title.value.trim()) { err.value = '채널 이름을 입력하세요'; return }
-  if (controlPw.value.length < 4) { err.value = '컨트롤 비밀번호는 4자 이상이어야 합니다'; return }
+  if (controlPw.value.length < 4) { err.value = '리모컨 비밀번호는 4자 이상이어야 합니다'; return }
+  if (subPw.value && subPw.value === controlPw.value) { err.value = '서브 비밀번호는 리모컨 비밀번호와 달라야 합니다'; return }
   if (viewPw.value && viewPw.value.length < 4) { err.value = '보기 비밀번호는 4자 이상이어야 합니다(비우면 누구나 볼 수 있음)'; return }
   // 로그인 안 돼 있으면 공용 로그인 팝업 → 로그인되면 바로 이어서
   void requireLogin('인터넷 송출 채널을 만들려면 로그인하세요.').then((ok) => { if (ok) void run() })
@@ -44,11 +46,11 @@ function next() {
 async function run() {
   step.value = 'working'
   err.value = null
-  const r = await api.createChannel(title.value.trim(), controlPw.value, viewPw.value)
+  const r = await api.createChannel(title.value.trim(), controlPw.value, viewPw.value, subPw.value)
   if (r.error || !r.code) { err.value = r.error ?? '채널을 만들지 못했습니다'; step.value = 'form'; return }
   const code = r.code
   const g = await api.issueHostToken(code)
-  saveHost(code, { title: title.value.trim(), token: g.grant?.token ?? null, controlTopic: g.grant?.controlTopic ?? null, viewTopic: g.grant?.viewTopic ?? null })
+  saveHost(code, { title: title.value.trim(), token: g.grant?.token ?? null, controlTopic: g.grant?.controlTopic ?? null, viewTopic: g.grant?.viewTopic ?? null, role: 'main' })
 
   // 지금 송출을 새 채널로(새 version 이라 출력 창·서버가 받아들임)
   const st = JSON.parse(JSON.stringify(live.state))
@@ -85,8 +87,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <form v-if="step === 'form'" class="form" @submit.prevent="next">
         <label>채널 이름<input v-model="title" maxlength="60" /></label>
-        <label>컨트롤 비밀번호 <small>(폰 리모컨용, 필수 4자 이상)</small>
-          <input v-model="controlPw" type="password" autocomplete="new-password" autofocus />
+        <label>리모컨 비밀번호 <small>(넘기기·BLANK·FREEZE, 필수 4자 이상)</small>
+          <input v-model="controlPw" name="ctlpw" type="password" autocomplete="new-password" autofocus />
+        </label>
+        <label>서브 비밀번호 <small>(선택 — 삭제·비밀번호 관리 빼고 전체 조작. 이 PC 를 잃었을 때 되찾는 데도 필요)</small>
+          <input v-model="subPw" name="subpw" type="password" autocomplete="new-password" />
         </label>
         <label>보기 비밀번호 <small>(선택 — 정하면 홈의 공개 채널에 7일간 보임, 비우면 QR·링크로만)</small>
           <input v-model="viewPw" type="password" autocomplete="new-password" />

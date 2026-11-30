@@ -112,6 +112,18 @@ export function takeOverState(s: LiveState) {
   preview.value = null
 }
 
+/**
+ * 이 기기의 권한이 사라졌을 때(서브 비밀번호 변경 — channel/sync.ts hostRevoked): 선곡을 비운 상태를 같은 PC 출력 창에만 보낸다
+ * (서버엔 안 올림). 출력 창은 검은 화면이 되고, 저장된 선곡은 ControlGate 가 지운다 — 쫓겨난 기기에 가사가 남지 않게.
+ */
+export function wipeLocal() {
+  if (!hub) return
+  const s: LiveState = { ...emptyLiveState(ORIGIN), style: snapshot().style, version: nextVersion(state.version) }
+  Object.assign(state, s)
+  hub.mark(s)
+  hub.send({ type: 'state', state: s })
+}
+
 function commit(mutate: (s: LiveState) => void) {
   const code = channelCode.value
   if (role.value !== 'host' || !code || !hub) return // 리모컨·미연결 상태에선 상태를 바꿀 수 없다
@@ -160,6 +172,9 @@ function applyCommand(c: Command) {
     case 'prevSong': go(nav.prevSong(state)); break
     case 'blank': commit((s) => { s.blank = !s.blank }); break
     case 'go': go({ itemIndex: c.itemIndex, slideIndex: c.slideIndex }); break
+    // 서버 _apply_command 의 freeze/unfreeze 와 같은 규칙(verify:channels 대조)
+    case 'freeze': if (!state.frozen) commit((s) => { s.frozen = { itemIndex: s.itemIndex, slideIndex: s.slideIndex, blank: s.blank, text: nav.currentText(s) } }); break
+    case 'unfreeze': if (state.frozen) commit((s) => { s.frozen = null }); break
   }
 }
 
@@ -178,13 +193,10 @@ const actions = {
   nth: (n: number) => actions.go(nav.nth(state, n)),
   take: () => go(upcoming.value),
   toggleBlank: () => dispatch({ cmd: 'blank' }),
-  /** FREEZE 걸기: 지금 송출 화면을 고정(컨트롤러 조작은 계속 가능). 이미 걸려 있으면 아무것도 안 함 — 단축키용. 호스트 전용 */
-  freeze: () => {
-    if (state.frozen) return
-    commit((s) => { s.frozen = { itemIndex: s.itemIndex, slideIndex: s.slideIndex, blank: s.blank, text: nav.currentText(s) } })
-  },
+  /** FREEZE 걸기: 지금 송출 화면을 고정(컨트롤러 조작은 계속 가능). 이미 걸려 있으면 아무것도 안 함 — 단축키용. 리모컨도(2026-11-30, 서버가 적용) */
+  freeze: () => { if (!state.frozen) dispatch({ cmd: 'freeze' }) },
   /** FREEZE 풀기: 컨트롤러의 현재 위치가 바로 송출된다. 실수 방지로 단축키 없이 버튼으로만 */
-  unfreeze: () => { if (state.frozen) commit((s) => { s.frozen = null }) },
+  unfreeze: () => { if (state.frozen) dispatch({ cmd: 'unfreeze' }) },
   /**
    * 송출 종료(로컬 송출): 선곡·위치·BLANK·FREEZE 를 비운다. 출력 설정(폰트·여백 등)은 유지.
    * 출력 창은 닫지 않고 검은 화면이 된다 — 전체화면 출력 창을 닫으면 프로젝터에 PC 바탕화면이 보이므로.

@@ -6,7 +6,7 @@ import type { LiveState, OutputStyle } from '@shared/types'
  * (같은 규칙의 앱 쪽 검사: live/commands.ts — 검증 스크립트가 둘을 대조).
  */
 export type Command =
-  | { cmd: 'next' | 'prev' | 'nextSong' | 'prevSong' | 'blank' }
+  | { cmd: 'next' | 'prev' | 'nextSong' | 'prevSong' | 'blank' | 'freeze' | 'unfreeze' }
   | { cmd: 'go'; itemIndex: number; slideIndex: number }
 
 export type SyncMessage =
@@ -26,6 +26,8 @@ export type SyncMessage =
   | { type: 'style-preview'; style: OutputStyle | null; until?: number }
   /** 인터넷 송출: 호스트 PC 가 그림을 서버에 올렸음 → 리모컨·보기는 없던 그림을 다시 받는다(src/channel/mediaSync.ts) */
   | { type: 'media-ready' }
+  /** 메인이 비밀번호를 바꿈 — 받은 기기는 서버에 권한을 다시 확인(내용은 믿지 않고 계기로만. channel/sync.ts sendRecheck) */
+  | { type: 'recheck' }
 
 /**
  * 동기화 경로 추상화.
