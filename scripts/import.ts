@@ -14,12 +14,18 @@ interface Row { title: string; slides: string[]; source_file: string }
 
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
+/**
+ * --only-fixed(2026-12-13): 파서 보완(글자마다 서식이 붙은 장·짧은 장)으로 장 수가 바뀐 곡만 올린다.
+ * 그중 DB 가사가 예전 파서 결과와 그대로인 곡만 — 그 사이 앱에서 손으로 고친 곡은 덮지 않고 목록만 보여 줌.
+ * 그냥 import 는 모든 곡을 파일 내용으로 덮으므로(손으로 고친 것도) 보완 반영엔 이것을 쓸 것.
+ */
+const onlyFixed = args.includes('--only-fixed')
 const outIdx = args.indexOf('--out')
 const outPath = outIdx >= 0 ? args[outIdx + 1]! : 'out/songs.json'
 const dir = args.find((a, k) => !a.startsWith('--') && args[k - 1] !== '--out')
 
 if (!dir) {
-  console.error('usage: npm run import -- <gcg폴더> [--dry-run] [--out file.json]')
+  console.error('usage: npm run import -- <gcg폴더> [--dry-run] [--only-fixed] [--out file.json]')
   process.exit(1)
 }
 try { process.loadEnvFile() } catch { /* .env 없음 — dry-run 이면 무관 */ }
@@ -40,12 +46,18 @@ async function main() {
   const failed: { file: string; reason: string }[] = []
   const noMagic: string[] = []
   let emptyBlocks = 0, slideTotal = 0, lineTotal = 0, charTotal = 0
+  /** 파서 보완으로 달라진 곡(가사 없이 이름·장 수만) */
+  const fixed: { file: string; before: number; after: number; perChar: number; shortRuns: number; legacy: string[] }[] = []
 
   for (const f of files) {
     try {
       // 원본 바이트 경로 그대로 열기 (CP949 파일명도 안전)
       const buf = await readFile(Buffer.concat([Buffer.from(root + sep), f.raw]))
       const r = parseGcg(buf)
+      if (r.perChar || r.shortRuns) {
+        const legacy = parseGcg(buf, { legacy: true }).slides
+        fixed.push({ file: f.name, before: legacy.length, after: r.slides.length, perChar: r.perChar, shortRuns: r.shortRuns, legacy })
+      }
       if (!r.hasMagic) noMagic.push(f.name)
       emptyBlocks += r.emptyBlocks
       if (r.slides.length === 0) empty.push(f.name)
@@ -59,18 +71,36 @@ async function main() {
   const dupKeys = rows.length - new Set(rows.map((r) => r.source_file)).size
   if (dupKeys) throw new Error(`source_file 중복 ${dupKeys}건 — NFC 정규화 후 충돌`)
 
+  const skipped: string[] = []
+  let upRows = rows
+  if (onlyFixed) {
+    const want = new Set(fixed.map((x) => x.file))
+    upRows = rows.filter((x) => want.has(x.source_file))
+  }
   if (dryRun) {
     await mkdir(dirname(outPath), { recursive: true })
-    await writeFile(outPath, JSON.stringify(rows, null, 1))
+    await writeFile(outPath, JSON.stringify(upRows, null, 1))
   } else {
     const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY
     if (!url || !key) throw new Error('.env 에 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 필요 (또는 --dry-run)')
     const sb = createClient(url, key, { auth: { persistSession: false } })
-    for (let k = 0; k < rows.length; k += BATCH) {
-      const chunk = rows.slice(k, k + BATCH)
+    if (onlyFixed && upRows.length) {
+      // DB 가 예전 파서 결과 그대로인 곡만(손으로 고친 곡은 건너뜀). DB 에 없는 곡은 새로 들어감
+      const { data, error } = await sb.from('songs').select('source_file, slides').in('source_file', upRows.map((x) => x.source_file))
+      if (error) throw new Error(`DB 읽기 실패: ${error.message}`)
+      const db = new Map((data ?? []).map((x) => [x.source_file as string, JSON.stringify(x.slides)]))
+      upRows = upRows.filter((x) => {
+        const cur = db.get(x.source_file)
+        const ok = cur === undefined || cur === JSON.stringify(fixed.find((f) => f.file === x.source_file)!.legacy)
+        if (!ok) skipped.push(x.source_file)
+        return ok
+      })
+    }
+    for (let k = 0; k < upRows.length; k += BATCH) {
+      const chunk = upRows.slice(k, k + BATCH)
       const { error } = await sb.from('songs').upsert(chunk, { onConflict: 'source_file' })
       if (error) throw new Error(`upsert 실패 (batch ${k / BATCH}): ${error.message}`)
-      process.stdout.write(`\rupsert ${Math.min(k + BATCH, rows.length)}/${rows.length}`)
+      process.stdout.write(`\rupsert ${Math.min(k + BATCH, upRows.length)}/${upRows.length}`)
     }
     process.stdout.write('\n')
   }
@@ -87,7 +117,11 @@ async function main() {
 ${noMagic.length ? list(noMagic) + '\n' : ''}  슬라이드 0개     : ${empty.length}
 ${list(empty)}
   파싱 실패        : ${failed.length}
-${failed.length ? failed.map((f) => `    - ${f.file}: ${f.reason}`).join('\n') : '    (없음)'}`)
+${failed.length ? failed.map((f) => `    - ${f.file}: ${f.reason}`).join('\n') : '    (없음)'}
+  예전 파서가 장을 빠뜨린 곡 : ${fixed.length}${fixed.length ? ' (예전 → 지금 장 수)' : ''}
+${list(fixed.map((x) => `${x.file}: ${x.before} → ${x.after}장${x.perChar ? ` · 서식 장 ${x.perChar}` : ''}${x.shortRuns ? ` · 짧은 장 ${x.shortRuns}` : ''}${x.before === 0 ? ' · 예전엔 0장(삭제해 둔 곡일 수 있음 — 되살리기는 직접)' : ''}`))}${onlyFixed && !dryRun ? `
+  --only-fixed 올림 : ${upRows.length}곡 · 건너뜀(DB 에서 손으로 고친 곡 — 직접 확인) ${skipped.length}
+${list(skipped)}` : ''}`)
 }
 
 main().catch((e) => { console.error('✖', (e as Error).message); process.exit(1) })

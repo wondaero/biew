@@ -12,6 +12,29 @@ export function encodeSlide(text: string): Uint8Array {
   return out
 }
 
+/** 보통 장의 끝 표시 [00 00][2][1] */
+export const END_MARK = new Uint8Array([0, 0, 2, 0, 0, 0, 1, 0, 0, 0])
+
+/**
+ * 글자마다 서식이 붙은 장(GenCG — shared/gcg/parse.ts 설명): 글자마다 [코드][a][a+1] + 서식 묶음, a = 2, 4, …,
+ * 끝 표시 [00 00][a][1]. 서식 묶음은 아무 바이트(한 장 안에선 같음)
+ */
+export function encodePerChar(text: string, styleLen = 101, styleByte = 0x25): Uint8Array {
+  const style = new Uint8Array(styleLen).map((_, k) => (k * 13 + styleByte) & 0xff)
+  const stride = 10 + styleLen
+  const out = new Uint8Array(text.length * stride + 10)
+  const u32 = (o: number, v: number) => out.set([v & 0xff, (v >> 8) & 0xff, 0, 0], o)
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k] === '\n' ? 0x0d : text.charCodeAt(k)
+    const o = k * stride
+    out.set([c & 0xff, c >> 8], o); u32(o + 2, 2 * k + 2); u32(o + 6, 2 * k + 3)
+    out.set(style, o + 10)
+  }
+  const e = text.length * stride
+  u32(e + 2, 2 * text.length + 2); u32(e + 6, 1)
+  return out
+}
+
 /** 헤더 + 잡음 + (슬라이드 사이 잡음) 형태의 가짜 파일 */
 export function buildGcg(slides: string[], noise = 64): Uint8Array {
   const parts: Uint8Array[] = [new TextEncoder().encode(GCG_MAGIC), new Uint8Array(noise).fill(0x41)]
