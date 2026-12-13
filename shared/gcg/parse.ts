@@ -18,6 +18,13 @@
  *   잘못 읽지 않게: 글자마다 서식은 (2,3) 시작·같은 간격·같은 서식 묶음·a 가 2씩·끝 표시까지 모두 맞아야 하고,
  *   첫 글자는 몸통 바로 앞(지난 장 뒤, 4KB 안)의 가장 가까운 (0,1) 레코드 — 글자마다 서식이면 간격도 같아야 함.
  *
+ * 모르는 모양 알림(orphans, 2026-12-13 사용자 요청 "예외 처리를 잘하게"): 위 버그는 모두 파서가 오류 없이 글자를 버린 것이라
+ *   아무도 몰랐다. 그래서 다 읽은 뒤, 어느 장에도 들어가지 않은 '글자 레코드처럼 생긴 한글'([한글 코드][작은 a][a+1 · 1]) 수를 센다.
+ *   0 이 아니면 모르는 모양이 남은 것 → import 요약 "확인 필요"에 곡 이름이 뜬다(그 파일을 보고 파서 보완).
+ *   한글만 세는 건 잡음(그림 바이트)과 구분하려고 — 영어만 있는 장의 새 모양은 못 잡는다.
+ *   장 몸통 뒤의 둘째 글 층([코드][a][1 · a-1] 이 10B 간격으로 연달아 — 대개 공백뿐, 어떤 장엔 오른쪽에 밀어 둔 괄호 메모)은
+ *   가사에 넣지 않고 공백·줄바꿈 말고 글이 있으면 notes 로 센다(화면에 나오는 글인지 사용자 확인 전 — 2026-12-13).
+ *
  * Python 기준과 다른 점(의도적):
  * - trim 후 빈 문자열이 되는 묶음은 슬라이드로 넣지 않고 emptyBlocks 로 센다.
  * - 서로게이트 쌍은 String.fromCharCode 로 자연스럽게 결합된다.
@@ -38,6 +45,32 @@ export interface GcgParseResult {
   shortRuns: number
   /** 첫 글자를 되찾은 장 수 — 줄바꿈이 아닌 글자만(예전 파서가 "앞 한 글자"를 자르던 것) */
   leads: number
+  /** 어느 장에도 안 들어간 '글자 레코드처럼 생긴 한글' 수 — 0 이 아니면 모르는 모양(확인 필요) */
+  orphans: number
+  /** 둘째 글 층에 글(공백·줄바꿈 아님)이 있는 수 — 메모일 수 있음, 가사엔 안 넣음 */
+  notes: number
+}
+
+/** 둘째 글 층: j 부터 [코드≠0][a][b] 가 같은 (a,b) 로 10B 간격 3개 이상(a ≥ 2, b = 1 또는 a-1). 길이(레코드 수)·글 여부 */
+function layerRun(d: Uint8Array, j: number): { n: number; text: boolean } | null {
+  if (j + RECORD > d.length || code(d, j) === 0) return null
+  const a = u32(d, j + 2), b = u32(d, j + 6)
+  if (a < 2 || a > 100000 || (b !== 1 && b !== a - 1)) return null
+  let k = j, n = 0, text = false
+  while (k + RECORD <= d.length && code(d, k) !== 0 && u32(d, k + 2) === a && u32(d, k + 6) === b) {
+    const c = code(d, k)
+    if (c !== 0x20 && c !== 0x0d) text = true
+    n++; k += RECORD
+  }
+  return n >= MIN_RUN ? { n, text } : null
+}
+
+const isHangul = (c: number) => c >= 0xac00 && c <= 0xd7a3
+/** 글자 레코드처럼 생긴 한글: [한글][a][a+1] 또는 [한글][a][1] (a 는 작은 수) */
+function looksLikeChar(d: Uint8Array, j: number): boolean {
+  if (j + RECORD > d.length || !isHangul(code(d, j))) return false
+  const a = u32(d, j + 2), b = u32(d, j + 6)
+  return a < 100000 && (b === a + 1 || b === 1)
 }
 
 const u32 = (d: Uint8Array, j: number) => (d[j]! | (d[j + 1]! << 8) | (d[j + 2]! << 16) | (d[j + 3]! << 24)) >>> 0
@@ -107,12 +140,15 @@ export function parseGcg(d: Uint8Array, opts: { legacy?: boolean } = {}): GcgPar
   let i = 0
   let lastEnd = 0 // 지난 장이 끝난 자리 — 첫 글자를 그 앞에서 찾지 않게
   const codes: number[] = []
+  /** 장으로 읽은 바이트 구간 [시작, 끝) — orphans 셀 때 뺌 */
+  const used: [number, number][] = []
 
   const push = (cs: readonly number[], body: number, gap?: number) => {
     let all = cs
     if (!opts.legacy) {
       const lead = findLead(d, body, lastEnd, gap)
       if (lead >= 0) {
+        used.push([lead, lead + RECORD])
         all = [code(d, lead), ...cs]
         if (code(d, lead) !== 0x0d) leads++
       }
@@ -134,22 +170,37 @@ export function parseGcg(d: Uint8Array, opts: { legacy?: boolean } = {}): GcgPar
     }
     if (codes.length >= MIN_RUN) {
       push(codes, i)
+      used.push([i, j])
       i = lastEnd = j
       continue
     }
     if (opts.legacy) { i += 1; continue }
     if (codes.length && isEnd(d, j, 2)) {
       if (push(codes, i)) shortRuns++
+      used.push([i, j + RECORD])
       i = lastEnd = j + RECORD
       continue
     }
     const pc = perCharRun(d, i)
     if (pc) {
       if (push(pc.codes, i, pc.stride)) perChar++
+      used.push([i, pc.end])
       i = lastEnd = pc.end
       continue
     }
     i += 1
   }
-  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), perChar, shortRuns, leads }
+  let orphans = 0, notes = 0
+  if (!opts.legacy) {
+    used.sort((x, y) => x[0] - y[0])
+    let u = 0
+    for (let j = 0; j + RECORD <= n; j++) {
+      while (u < used.length && used[u]![1] <= j) u++
+      if (u < used.length && used[u]![0] <= j) { j = used[u]![1] - 1; continue } // 읽은 구간은 건너뜀
+      const layer = layerRun(d, j)
+      if (layer) { if (layer.text) notes++; j += layer.n * RECORD - 1; continue }
+      if (looksLikeChar(d, j)) { orphans++; j += RECORD - 1 }
+    }
+  }
+  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), perChar, shortRuns, leads, orphans, notes }
 }

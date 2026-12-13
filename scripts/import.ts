@@ -47,6 +47,8 @@ async function main() {
   const noMagic: string[] = []
   let emptyBlocks = 0, slideTotal = 0, lineTotal = 0, charTotal = 0
   /** 파서 보완으로 달라진 곡(가사 없이 이름·장 수만) */
+  /** 모르는 모양이 남은 곡(읽지 못한 한글 글자) · 둘째 글 층에 글(메모?)이 있는 곡 — 이름·개수만 */
+  const unknown: string[] = [], noted: string[] = []
   const fixed: { file: string; before: number; after: number; perChar: number; shortRuns: number; leads: number; legacy: string[] }[] = []
 
   for (const f of files) {
@@ -54,6 +56,8 @@ async function main() {
       // 원본 바이트 경로 그대로 열기 (CP949 파일명도 안전)
       const buf = await readFile(Buffer.concat([Buffer.from(root + sep), f.raw]))
       const r = parseGcg(buf)
+      if (r.orphans) unknown.push(`${f.name}: 읽지 못한 한글 ${r.orphans}자`)
+      if (r.notes) noted.push(`${f.name}: ${r.notes}곳`)
       const legacy = parseGcg(buf, { legacy: true }).slides
       if (JSON.stringify(legacy) !== JSON.stringify(r.slides)) {
         fixed.push({ file: f.name, before: legacy.length, after: r.slides.length, perChar: r.perChar, shortRuns: r.shortRuns, leads: r.leads, legacy })
@@ -118,6 +122,10 @@ ${noMagic.length ? list(noMagic) + '\n' : ''}  슬라이드 0개     : ${empty.l
 ${list(empty)}
   파싱 실패        : ${failed.length}
 ${failed.length ? failed.map((f) => `    - ${f.file}: ${f.reason}`).join('\n') : '    (없음)'}
+  ⚠ 확인 필요(파서가 모르는 모양 — 그 파일을 Claude 에게) : ${unknown.length}
+${list(unknown)}
+  메모 층에 글이 있는 곡(가사엔 안 넣음 — 화면에 나오는 글인지 확인) : ${noted.length}
+${list(noted)}
   예전 파서와 달라진 곡 : ${fixed.length}${fixed.length ? ' (예전 → 지금 장 수 · 빠졌던 장 · 첫 글자 되찾은 장 · 짧은 장)' : ''}
 ${list(fixed.map((x) => `${x.file}: ${x.before} → ${x.after}장${x.perChar ? ` · 빠졌던 장 ${x.perChar}` : ''}${x.leads ? ` · 첫 글자 ${x.leads}` : ''}${x.shortRuns ? ` · 짧은 장 ${x.shortRuns}` : ''}${x.before === 0 ? ' · 예전엔 0장(삭제해 둔 곡일 수 있음 — 되살리기는 직접)' : ''}`))}${onlyFixed && !dryRun ? `
   --only-fixed 올림 : ${upRows.length}곡 · 건너뜀(DB 에서 손으로 고친 곡 — 직접 확인) ${skipped.length}

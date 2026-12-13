@@ -66,11 +66,41 @@ describe('parseGcg — 예전 파서가 빠뜨리던 장(2026-12-13)', () => {
     expect(r.perChar).toBe(1)
     expect(r.leads).toBe(2)
   })
+  it('어느 장에도 못 들어간 한글 글자 레코드 = orphans(모르는 모양 알림)', () => {
+    // 한글 글자 2개가 (0,1) 로 따로 떨어져 있음(장으로 못 읽는 모양)
+    const lone = (c: string) => new Uint8Array([c.charCodeAt(0) & 0xff, c.charCodeAt(0) >> 8, 0, 0, 0, 0, 1, 0, 0, 0])
+    const d = join(buildGcg(['Lorem ipsum']), noise(50, 11), lone('가'), noise(50, 12), lone('나'), noise(50, 13))
+    const r = parseGcg(d)
+    expect(r.slides).toEqual(['Lorem ipsum'])
+    expect(r.orphans).toBe(2)
+    expect(parseGcg(buildGcg(['가나다 라마'])).orphans).toBe(0)
+  })
+  it('둘째 글 층(공백뿐이면 무시, 글이 있으면 notes) — 가사엔 안 넣음', () => {
+    const layer = (t: string, a = 2) => new Uint8Array([...t].flatMap((ch) => { const c = ch === '\n' ? 13 : ch.charCodeAt(0); return [c & 0xff, c >> 8, a, 0, 0, 0, 1, 0, 0, 0] }))
+    const blank = parseGcg(join(buildGcg([]), encodeRealSlide('Lorem ipsum'), layer('     \n    '), noise(40, 14)))
+    expect(blank.slides).toEqual(['Lorem ipsum'])
+    expect([blank.notes, blank.orphans]).toEqual([0, 0])
+    const memo = parseGcg(join(buildGcg([]), encodeRealSlide('Lorem ipsum'), layer('\n      (가나다 x2)'), noise(40, 15)))
+    expect(memo.slides).toEqual(['Lorem ipsum'])
+    expect([memo.notes, memo.orphans]).toEqual([1, 0])
+  })
+  it('망가진 파일: 어느 자리에서 잘려도 오류 없이 끝남', () => {
+    const full = join(buildGcg(['Lorem']), encodeRealSlide('Lorem ipsum\ndolor', true), noise(60, 16), encodeRealSlide('가나다 라마바'), noise(30, 17))
+    for (let cut = 0; cut <= full.length; cut++) {
+      const r = parseGcg(full.subarray(0, cut))
+      expect(Array.isArray(r.slides)).toBe(true)
+    }
+    for (const n of [0, 1, 9, 10, 11]) expect(parseGcg(new Uint8Array(n)).slides).toEqual([])
+    // 같은 바이트만 가득(0·FF·글자 레코드 모양 반복)
+    expect(() => parseGcg(new Uint8Array(200_000).fill(0xff))).not.toThrow()
+    expect(() => parseGcg(join(...Array.from({ length: 5000 }, () => encodeSlide('가'))))).not.toThrow()
+  })
   it('잡음만 있는 파일에서 장을 지어내지 않음', () => {
     let x = 12345
     const rnd = new Uint8Array(1 << 20).map(() => ((x = (x * 1103515245 + 12345) >>> 0) >>> 16) & 0xff)
     const r = parseGcg(rnd)
-    expect(r.perChar + r.shortRuns).toBe(0)
+    expect(r.perChar + r.shortRuns + r.leads).toBe(0)
+    expect(r.orphans).toBeLessThan(3) // 잡음이 우연히 한글 레코드처럼 보이는 일은 드묾(1MB 에 몇 개 이하)
   })
 })
 
