@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import iconv from 'iconv-lite'
 import { parseGcg } from '../shared/gcg/parse'
 import { decodeFileName } from '../shared/gcg/filename'
-import { buildGcg, encodeSlide, encodePerChar, END_MARK } from '../scripts/make-fixture'
+import { buildGcg, encodeSlide, encodePerChar, encodeRealSlide, END_MARK } from '../scripts/make-fixture'
 
 describe('parseGcg', () => {
   it('슬라이드를 순서대로 추출하고 앞뒤 줄바꿈을 trim', () => {
@@ -51,6 +51,20 @@ describe('parseGcg — 예전 파서가 빠뜨리던 장(2026-12-13)', () => {
     const r = parseGcg(join(buildGcg([]), encodeSlide('ab'), END_MARK, noise(40, 6)))
     expect(r.slides).toEqual(['ab'])
     expect(r.shortRuns).toBe(1)
+  })
+  it('첫 글자 레코드(따로 서식)를 되찾음 — "줄 앞 한 글자 잘림"', () => {
+    const d = join(buildGcg([]), encodeRealSlide('Lorem ipsum\ndolor sit'), noise(80, 7), encodeRealSlide('\nAmet consectetur\n'), noise(80, 8))
+    const r = parseGcg(d)
+    expect(r.slides).toEqual(['Lorem ipsum\ndolor sit', 'Amet consectetur'])
+    expect(r.leads).toBe(1) // 줄바꿈 첫 글자는 세지 않음(글이 안 바뀜)
+    expect(parseGcg(d, { legacy: true }).slides).toEqual(['orem ipsum\ndolor sit', 'Amet consectetur'])
+  })
+  it('첫 글자 + 글자마다 서식 몸통(끝 표시 [a][a-1], 마지막 서식 묶음만 다름)', () => {
+    const d = join(buildGcg([]), encodeRealSlide('Lorem ipsum\ndolor\n', true), noise(80, 9), encodeRealSlide('Sed do eiusmod'), noise(40, 10))
+    const r = parseGcg(d)
+    expect(r.slides).toEqual(['Lorem ipsum\ndolor', 'Sed do eiusmod'])
+    expect(r.perChar).toBe(1)
+    expect(r.leads).toBe(2)
   })
   it('잡음만 있는 파일에서 장을 지어내지 않음', () => {
     let x = 12345

@@ -35,6 +35,24 @@ export function encodePerChar(text: string, styleLen = 101, styleByte = 0x25): U
   return out
 }
 
+/**
+ * 실제 GenCG 모양의 한 장(2026-12-13 실제 파일 두 개로 확인): [첫 글자 (0,1)] + 서식 묶음 + 몸통.
+ * perChar = 몸통이 글자마다 서식(끝 표시 [a][a-1], 마지막 서식 묶음 1바이트 다름), 아니면 보통 몸통 + 끝 표시 [2][1].
+ */
+export function encodeRealSlide(text: string, perChar = false, styleLen = 101): Uint8Array {
+  const style = new Uint8Array(styleLen).map((_, k) => (k * 13 + 0x25) & 0xff)
+  const c0 = text[0] === '\n' ? 0x0d : text.charCodeAt(0)
+  const lead = new Uint8Array([c0 & 0xff, c0 >> 8, 0, 0, 0, 0, 1, 0, 0, 0, ...style])
+  const rest = text.slice(1)
+  if (!perChar) return new Uint8Array([...lead, ...encodeSlide(rest), 0x20, 0, 2, 0, 0, 0, 1, 0, 0, 0])
+  const body = encodePerChar(rest, styleLen)
+  const stride = 10 + styleLen
+  { const q = (rest.length - 1) * stride + 10 + 11; body[q] = body[q]! ^ 0x55 } // 마지막 서식 묶음 1바이트 다름
+  const e = rest.length * stride
+  body.set([(2 * rest.length + 1) & 0xff, (2 * rest.length + 1) >> 8], e + 6) // 끝 표시 [a][a-1]
+  return new Uint8Array([...lead, ...body])
+}
+
 /** 헤더 + 잡음 + (슬라이드 사이 잡음) 형태의 가짜 파일 */
 export function buildGcg(slides: string[], noise = 64): Uint8Array {
   const parts: Uint8Array[] = [new TextEncoder().encode(GCG_MAGIC), new Uint8Array(noise).fill(0x41)]

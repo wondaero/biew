@@ -15,7 +15,7 @@ interface Row { title: string; slides: string[]; source_file: string }
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
 /**
- * --only-fixed(2026-12-13): 파서 보완(글자마다 서식이 붙은 장·짧은 장)으로 장 수가 바뀐 곡만 올린다.
+ * --only-fixed(2026-12-13): 파서 보완(빠진 장·잘린 첫 글자·짧은 장)으로 가사가 바뀐 곡만 올린다.
  * 그중 DB 가사가 예전 파서 결과와 그대로인 곡만 — 그 사이 앱에서 손으로 고친 곡은 덮지 않고 목록만 보여 줌.
  * 그냥 import 는 모든 곡을 파일 내용으로 덮으므로(손으로 고친 것도) 보완 반영엔 이것을 쓸 것.
  */
@@ -47,16 +47,16 @@ async function main() {
   const noMagic: string[] = []
   let emptyBlocks = 0, slideTotal = 0, lineTotal = 0, charTotal = 0
   /** 파서 보완으로 달라진 곡(가사 없이 이름·장 수만) */
-  const fixed: { file: string; before: number; after: number; perChar: number; shortRuns: number; legacy: string[] }[] = []
+  const fixed: { file: string; before: number; after: number; perChar: number; shortRuns: number; leads: number; legacy: string[] }[] = []
 
   for (const f of files) {
     try {
       // 원본 바이트 경로 그대로 열기 (CP949 파일명도 안전)
       const buf = await readFile(Buffer.concat([Buffer.from(root + sep), f.raw]))
       const r = parseGcg(buf)
-      if (r.perChar || r.shortRuns) {
-        const legacy = parseGcg(buf, { legacy: true }).slides
-        fixed.push({ file: f.name, before: legacy.length, after: r.slides.length, perChar: r.perChar, shortRuns: r.shortRuns, legacy })
+      const legacy = parseGcg(buf, { legacy: true }).slides
+      if (JSON.stringify(legacy) !== JSON.stringify(r.slides)) {
+        fixed.push({ file: f.name, before: legacy.length, after: r.slides.length, perChar: r.perChar, shortRuns: r.shortRuns, leads: r.leads, legacy })
       }
       if (!r.hasMagic) noMagic.push(f.name)
       emptyBlocks += r.emptyBlocks
@@ -118,8 +118,8 @@ ${noMagic.length ? list(noMagic) + '\n' : ''}  슬라이드 0개     : ${empty.l
 ${list(empty)}
   파싱 실패        : ${failed.length}
 ${failed.length ? failed.map((f) => `    - ${f.file}: ${f.reason}`).join('\n') : '    (없음)'}
-  예전 파서가 장을 빠뜨린 곡 : ${fixed.length}${fixed.length ? ' (예전 → 지금 장 수)' : ''}
-${list(fixed.map((x) => `${x.file}: ${x.before} → ${x.after}장${x.perChar ? ` · 서식 장 ${x.perChar}` : ''}${x.shortRuns ? ` · 짧은 장 ${x.shortRuns}` : ''}${x.before === 0 ? ' · 예전엔 0장(삭제해 둔 곡일 수 있음 — 되살리기는 직접)' : ''}`))}${onlyFixed && !dryRun ? `
+  예전 파서와 달라진 곡 : ${fixed.length}${fixed.length ? ' (예전 → 지금 장 수 · 빠졌던 장 · 첫 글자 되찾은 장 · 짧은 장)' : ''}
+${list(fixed.map((x) => `${x.file}: ${x.before} → ${x.after}장${x.perChar ? ` · 빠졌던 장 ${x.perChar}` : ''}${x.leads ? ` · 첫 글자 ${x.leads}` : ''}${x.shortRuns ? ` · 짧은 장 ${x.shortRuns}` : ''}${x.before === 0 ? ' · 예전엔 0장(삭제해 둔 곡일 수 있음 — 되살리기는 직접)' : ''}`))}${onlyFixed && !dryRun ? `
   --only-fixed 올림 : ${upRows.length}곡 · 건너뜀(DB 에서 손으로 고친 곡 — 직접 확인) ${skipped.length}
 ${list(skipped)}` : ''}`)
 }

@@ -33,7 +33,7 @@ npx supabase@2 projects api-keys --project-ref bgfkodbfgjhsauwqhviq -o json | no
 ```
 shared/            브라우저·Node 공용 순수 TS
   types.ts         Song, SetlistItem, OutputStyle, LiveState, isNewer/nextVersion
-  gcg/parse.ts     .gcg 파서 (doc/gcg_parse.py 기준, 1069곡 해시 일치 검증됨). 2026-12-13 보완: 글자마다 서식이 붙은 장·끝 표시 있는 2글자 이하 장(예전 파서·파이썬 둘 다 빠뜨림). 보완 반영은 `npm run import -- <폴더> --only-fixed`(손으로 고친 DB 곡은 안 덮음) — 그냥 import 는 전부 덮음
+  gcg/parse.ts     .gcg 파서 (doc/gcg_parse.py 기준, 1069곡 해시 일치 검증됨). 2026-12-13 보완(실제 파일 2개 구조로 확인 — 한 장 = 첫 글자 레코드 + 서식 묶음 + 몸통): ① 첫 글자를 늘 버려 "줄 앞 한 글자 잘림" ② 글자마다 서식이 붙은 몸통을 통째로 건너뛰어 "장이 빠짐" ③ 2글자 이하 장 — 예전 파서·파이썬 둘 다. 규칙은 parse.ts 머리 주석. 보완 반영은 `npm run import -- <폴더> --only-fixed`(손으로 고친 DB 곡은 안 덮음) — 그냥 import 는 전부 덮음
   slidesText.ts    편집기 텍스트 ↔ 슬라이드(빈 줄 = 구분)
   songCompare.ts   곡 중복 판정(가사 === / 제목 ===, 보이지 않는 차이만 통일)
   outputStyle.ts   normalizeStyle(출력 설정 정규화·예전 값 이전 — 상태·저장된 설정·가져온 파일 공용)

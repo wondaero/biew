@@ -6,57 +6,42 @@
  * - 0x000D 는 줄바꿈
  * - 3개 이상 연속된 구간 = 슬라이드 1장, 앞뒤 줄바꿈 trim
  *
- * 글자마다 서식이 붙은 장(2026-12-13 발견 — 사용자 제보 "찬양하세" 8장 중 앞 3장이 빠짐):
- *   GenCG 는 장 안의 글자에 서식이 따로 있으면 글자마다 [코드 2B][위치 a 4B][a+1 4B] 뒤에 서식 묶음(곡마다 길이 다름,
- *   한 장 안에선 바이트가 똑같음)을 둔다. a = 2, 4, 6 … 로 늘고, 장 끝은 [코드][a][1] 끝 표시.
- *   보통 장도 같은 모양이다 — 글자 레코드 [코드][0][1] 가 연달아 있고 끝 표시 [00 00][2][1].
- *   → 글자마다 서식(perChar): (2,3) 레코드에서 시작해 같은 간격·같은 서식 묶음·a 가 2씩 늘고 끝 표시로 닫혀야 한 장.
- *   → 2글자 이하 보통 장(shortRuns): 바로 뒤에 끝 표시가 있을 때만 한 장(끝 표시 없는 2개 이하는 예전처럼 무시 —
- *     바이너리 속 우연을 막으려고 3개 규칙을 둔 것).
+ * 2026-12-13 보완(사용자 제보 두 곡 — "장이 빠짐", "줄 앞 글자가 잘림"). 파일 두 개의 구조로 확인한 GenCG 의 실제 모양:
+ *   한 장 = [첫 글자 레코드 (0,1)] + 서식 묶음 + 몸통.
+ *   몸통 = 보통: 글자 레코드 (0,1) 연달아 + 끝 표시 [코드][2][1]
+ *        또는 글자마다 서식: 글자마다 [코드][a][a+1] + 서식 묶음(한 장 안에선 바이트가 똑같음), a = 2, 4, 6 …,
+ *        끝 표시 [코드][a][1] 또는 [코드][a][a-1].
+ *   예전 파서(파이썬 포함)는 몸통의 보통 레코드만 읽었다 →
+ *   ① 첫 글자 레코드를 늘 버림 — 보통은 줄바꿈이라 티가 안 나지만 글자면 "줄 앞 한 글자 잘림"(lead)
+ *   ② 글자마다 서식 몸통은 통째로 건너뜀 — "장이 빠짐"(perChar)
+ *   ③ 2글자 이하 몸통도 버림(3개 규칙) — 끝 표시가 바로 뒤에 있을 때만 읽음(shortRuns)
+ *   잘못 읽지 않게: 글자마다 서식은 (2,3) 시작·같은 간격·같은 서식 묶음·a 가 2씩·끝 표시까지 모두 맞아야 하고,
+ *   첫 글자는 몸통 바로 앞(지난 장 뒤, 4KB 안)의 가장 가까운 (0,1) 레코드 — 글자마다 서식이면 간격도 같아야 함.
  *
  * Python 기준과 다른 점(의도적):
  * - trim 후 빈 문자열이 되는 묶음은 슬라이드로 넣지 않고 emptyBlocks 로 센다.
  * - 서로게이트 쌍은 String.fromCharCode 로 자연스럽게 결합된다.
+ * - 위 ①②③.
  */
 export const GCG_MAGIC = '\x13Compix Media, Inc.'
 const RECORD = 10
 const MIN_RUN = 3
+const MAX_STYLE = 4096
 
 export interface GcgParseResult {
   slides: string[]
   emptyBlocks: number
   hasMagic: boolean
-  /** 글자마다 서식이 붙은 장 수(예전 파서가 빠뜨리던 것) */
+  /** 글자마다 서식이 붙은 장 수(예전 파서가 통째로 빠뜨리던 것) */
   perChar: number
-  /** 끝 표시로 확인한 2글자 이하 보통 장 수(예전 파서가 빠뜨리던 것) */
+  /** 끝 표시로 확인한 2글자 이하 장 수(예전 파서가 빠뜨리던 것) */
   shortRuns: number
+  /** 첫 글자를 되찾은 장 수 — 줄바꿈이 아닌 글자만(예전 파서가 "앞 한 글자"를 자르던 것) */
+  leads: number
 }
 
 const u32 = (d: Uint8Array, j: number) => (d[j]! | (d[j + 1]! << 8) | (d[j + 2]! << 16) | (d[j + 3]! << 24)) >>> 0
 const code = (d: Uint8Array, j: number) => d[j]! | (d[j + 1]! << 8)
-/** 장 끝 표시: [아무 코드][a][1] */
-const isEnd = (d: Uint8Array, j: number, a: number) => j + RECORD <= d.length && u32(d, j + 2) === a && u32(d, j + 6) === 1
-const MAX_STYLE = 4096
-
-/** 글자마다 서식이 붙은 장 — i 가 (2,3) 레코드일 때. 성공하면 글자 코드들과 끝 표시 다음 위치 */
-function perCharRun(d: Uint8Array, i: number): { codes: number[]; end: number } | null {
-  if (i + RECORD > d.length || code(d, i) === 0 || u32(d, i + 2) !== 2 || u32(d, i + 6) !== 3) return null
-  // 간격 = 다음 글자(4,5) 또는 끝 표시(4,1)까지
-  let stride = 0
-  for (let j = i + RECORD + 1; j + RECORD <= d.length && j - i <= RECORD + MAX_STYLE; j++) {
-    if (u32(d, j + 2) === 4 && (u32(d, j + 6) === 5 || u32(d, j + 6) === 1)) { stride = j - i; break }
-  }
-  if (!stride) return null
-  const style = d.subarray(i + RECORD, i + stride)
-  const sameStyle = (j: number) => { for (let k = 0; k < style.length; k++) if (d[j + RECORD + k] !== style[k]) return false; return true }
-  const codes: number[] = []
-  for (let j = i, a = 2; j + RECORD <= d.length; j += stride, a += 2) {
-    if (isEnd(d, j, a)) return codes.length ? { codes, end: j + RECORD } : null
-    if (code(d, j) === 0 || u32(d, j + 2) !== a || u32(d, j + 6) !== a + 1 || !sameStyle(j)) return null
-    codes.push(code(d, j))
-  }
-  return null
-}
 
 function isRecord(d: Uint8Array, j: number): boolean {
   return (
@@ -66,27 +51,80 @@ function isRecord(d: Uint8Array, j: number): boolean {
   )
 }
 
+/** 끝 표시: [아무 코드][a][1] 또는 [아무 코드][a][a-1] */
+function isEnd(d: Uint8Array, j: number, a: number): boolean {
+  if (j < 0 || j + RECORD > d.length || u32(d, j + 2) !== a) return false
+  const b = u32(d, j + 6)
+  return b === 1 || b === a - 1
+}
+
+/** 글이 될 수 있는 코드(첫 글자 확인용) — 줄바꿈·공백 이상, 서로게이트 반쪽·제어 문자 아님 */
+const isTextCode = (c: number) => c === 0x0d || (c >= 0x20 && c < 0xd800) || (c >= 0xe000 && c < 0xfffe)
+
 export function hasGcgMagic(d: Uint8Array): boolean {
   if (d.length < GCG_MAGIC.length) return false
   for (let k = 0; k < GCG_MAGIC.length; k++) if (d[k] !== GCG_MAGIC.charCodeAt(k)) return false
   return true
 }
 
+/** 글자마다 서식 몸통 — i 가 (2,3) 레코드일 때. 성공하면 글자 코드들·간격·끝 표시 다음 위치 */
+function perCharRun(d: Uint8Array, i: number): { codes: number[]; stride: number; end: number } | null {
+  if (i + RECORD > d.length || code(d, i) === 0 || u32(d, i + 2) !== 2 || u32(d, i + 6) !== 3) return null
+  // 간격 = 다음 글자(4,5) 또는 끝 표시(4,·)까지
+  let stride = 0
+  for (let j = i + RECORD + 1; j + RECORD <= d.length && j - i <= RECORD + MAX_STYLE; j++) {
+    if (u32(d, j + 2) === 4 && (u32(d, j + 6) === 5 || isEnd(d, j, 4))) { stride = j - i; break }
+  }
+  if (!stride) return null
+  const style = d.subarray(i + RECORD, i + stride)
+  const sameStyle = (j: number) => { for (let k = 0; k < style.length; k++) if (d[j + RECORD + k] !== style[k]) return false; return true }
+  const codes: number[] = []
+  for (let j = i, a = 2; j + RECORD <= d.length; j += stride, a += 2) {
+    if (a > 2 && isEnd(d, j, a)) return { codes, stride, end: j + RECORD }
+    if (code(d, j) === 0 || u32(d, j + 2) !== a || u32(d, j + 6) !== a + 1) return null
+    codes.push(code(d, j))
+    // 마지막 글자 뒤 서식 묶음은 조금 다를 수 있음(실제 파일에서 1바이트) — 바로 뒤가 끝 표시일 때만 허용
+    if (!sameStyle(j)) return isEnd(d, j + stride, a + 2) ? { codes, stride, end: j + stride + RECORD } : null
+  }
+  return null
+}
+
+/** 몸통 바로 앞의 첫 글자 레코드 (0,1) — from(지난 장 끝) 뒤, 가장 가까운 것. gap 을 주면 그 간격만 */
+function findLead(d: Uint8Array, body: number, from: number, gap?: number): number {
+  for (let s = gap ?? RECORD + 1; s <= (gap ?? RECORD + MAX_STYLE); s++) {
+    const j = body - s
+    if (j < from) return -1
+    if (isRecord(d, j) && isTextCode(code(d, j))) return j
+  }
+  return -1
+}
+
 /** legacy = 2026-12-13 이전 규칙(비교용 — import 가 DB 의 옛 결과와 대조할 때) */
 export function parseGcg(d: Uint8Array, opts: { legacy?: boolean } = {}): GcgParseResult {
   const slides: string[] = []
-  let emptyBlocks = 0, perChar = 0, shortRuns = 0
-  const push = (cs: readonly number[]) => {
+  let emptyBlocks = 0, perChar = 0, shortRuns = 0, leads = 0
+  const n = d.length
+  let i = 0
+  let lastEnd = 0 // 지난 장이 끝난 자리 — 첫 글자를 그 앞에서 찾지 않게
+  const codes: number[] = []
+
+  const push = (cs: readonly number[], body: number, gap?: number) => {
+    let all = cs
+    if (!opts.legacy) {
+      const lead = findLead(d, body, lastEnd, gap)
+      if (lead >= 0) {
+        all = [code(d, lead), ...cs]
+        if (code(d, lead) !== 0x0d) leads++
+      }
+    }
     let txt = ''
-    for (const c of cs) txt += c === 0x0d ? '\n' : String.fromCharCode(c)
+    for (const c of all) txt += c === 0x0d ? '\n' : String.fromCharCode(c)
     txt = txt.replace(/^\n+|\n+$/g, '')
     if (txt) slides.push(txt)
     else emptyBlocks++
     return !!txt
   }
-  const n = d.length
-  let i = 0
-  const codes: number[] = []
+
   while (i < n - RECORD) {
     let j = i
     codes.length = 0
@@ -95,23 +133,23 @@ export function parseGcg(d: Uint8Array, opts: { legacy?: boolean } = {}): GcgPar
       j += RECORD
     }
     if (codes.length >= MIN_RUN) {
-      push(codes)
-      i = j
+      push(codes, i)
+      i = lastEnd = j
       continue
     }
     if (opts.legacy) { i += 1; continue }
-    if (codes.length && j + RECORD <= n && code(d, j) === 0 && isEnd(d, j, 2)) {
-      if (push(codes)) shortRuns++
-      i = j + RECORD
+    if (codes.length && isEnd(d, j, 2)) {
+      if (push(codes, i)) shortRuns++
+      i = lastEnd = j + RECORD
       continue
     }
     const pc = perCharRun(d, i)
     if (pc) {
-      if (push(pc.codes)) perChar++
-      i = pc.end
+      if (push(pc.codes, i, pc.stride)) perChar++
+      i = lastEnd = pc.end
       continue
     }
     i += 1
   }
-  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), perChar, shortRuns }
+  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), perChar, shortRuns, leads }
 }
