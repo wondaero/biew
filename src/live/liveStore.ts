@@ -243,6 +243,17 @@ const setlist = {
     // base = 넣을 때 원본 지문 — 오늘 고치면 "변경됨"(곡 제목 줄 [저장]으로 원본에)
     setSetlist([...state.setlist, { key: uid(), songId: song.id, title: song.title, slides: [...song.slides], base: itemFingerprint(song) }])
   },
+  /** 여러 곡을 한 번에 맨 뒤로(txt 가져오기 — 한 번의 변경으로) */
+  addMany(songs: { id: string; title: string; slides: string[] }[]) {
+    if (!songs.length) return
+    setSetlist([...state.setlist, ...songs.map((song) => ({ key: uid(), songId: song.id, title: song.title, slides: [...song.slides], base: itemFingerprint(song) }))])
+  },
+  /** 곡 목록에 없던 항목(txt 가져오기)을 새로 등록한 곡에 연결 — 지금 내용이 새 기준 */
+  linkSong(key: string, songId: string) {
+    const i = state.setlist.findIndex((x) => x.key === key)
+    if (i < 0) return
+    commit((s) => { s.setlist[i] = { ...s.setlist[i]!, songId, base: itemFingerprint(s.setlist[i]!) } })
+  },
   /** [저장]으로 지금 슬라이드를 곡 원본에 저장했을 때 — 지금 내용이 새 기준(변경됨 표시 끔) */
   markSaved(key: string) {
     const i = state.setlist.findIndex((x) => x.key === key)

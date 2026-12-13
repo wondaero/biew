@@ -4,7 +4,7 @@ import { useLive } from '@/live/liveStore'
 import { onAir } from '@/live/nav'
 import { vFitLines } from '@/components/fitLines'
 import { useLibrary, loadCache } from '@/library/library'
-import { isChanged, saveItemToSong, removeItemAsk } from '../setlistChanges'
+import { isChanged, isUnregistered, saveItemToSong, removeItemAsk } from '../setlistChanges'
 import SlideEditDialog from '../SlideEditDialog.vue'
 import MediaImage from '@/components/MediaImage.vue'
 import { isMediaSlide, mediaIdOf } from '@shared/media'
@@ -255,11 +255,15 @@ defineExpose({ scrollToItem, scrollToLive })
           {{ air.frozen ? '❄ FREEZE' : air.blank ? '● BLANK' : '● 송출 중' }} {{ posLabel(it.slides, air.slideIndex) }}
         </span>
         <span v-if="isHost" class="h-acts" @click.stop>
-          <template v-if="isChanged(it)">
+          <template v-if="isUnregistered(it)">
+            <span class="file-tag" title="txt 파일에서 가져온 곡 — 곡 목록엔 없음(오늘 선곡에만)">📄 파일</span>
+            <button class="h-btn primary save-item reg-item" :disabled="savingKey === it.key" title="이 곡을 이 기기의 곡 목록에 새 곡으로 저장 — DB 에는 곡 목록의 ⬆ 업로드로" @click="saveItem(it)">곡 목록에 저장</button>
+          </template>
+          <template v-else-if="isChanged(it)">
             <span class="changed" title="오늘 선곡에서 바꾼 슬라이드(순서·가사)가 곡 원본에 저장되지 않음">변경됨</span>
             <button class="h-btn primary save-item" :disabled="savingKey === it.key" title="오늘 바꾼 슬라이드(순서·가사)를 이 기기의 곡 원본에 저장 — DB 에는 곡 목록의 ⬆ 업로드로" @click="saveItem(it)">원본에 저장</button>
           </template>
-          <button v-if="!isMediaItem(it)" class="h-btn" title="곡 편집기 — 저장하면 곡 원본과 오늘 선곡이 함께 바뀜" @click="editSong(it)">곡 편집</button>
+          <button v-if="!isMediaItem(it) && !isUnregistered(it)" class="h-btn" title="곡 편집기 — 저장하면 곡 원본과 오늘 선곡이 함께 바뀜" @click="editSong(it)">곡 편집</button>
           <button class="h-btn danger-line exclude" title="선곡에서 빼기(곡 목록의 곡은 그대로)" @click="exclude(it)">선곡 제외</button>
         </span>
       </h3>
@@ -412,6 +416,7 @@ h3 small { color: var(--muted); font-weight: normal; font-size: 12px; white-spac
 /* 곡 제목 줄 [편집][삭제] — 보통 크기 버튼(14px 규칙), 제목 줄 높이에 맞춰 여백만 줄임 */
 .h-acts { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
 .changed { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: var(--warn); border: 1px solid var(--warn); white-space: nowrap; }
+.file-tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #cfe0ff; border: 1px solid #5a7bb5; white-space: nowrap; }
 .h-btn { font-size: 14px; padding: 2px 10px; margin: 0; white-space: nowrap; }
 .se-notice {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 47; margin: 0; max-width: calc(100vw - 32px);

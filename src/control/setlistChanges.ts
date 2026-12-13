@@ -12,6 +12,7 @@ import type { SetlistItem } from '@shared/types'
 import { itemFingerprint } from '@shared/history'
 import { isMediaItem } from '@shared/media'
 import { withoutEnd } from '@shared/endSlide'
+import { isFileSongId } from '@shared/txtImport'
 import { useLive } from '@/live/liveStore'
 import { useLibrary, loadCache, saveSong } from '@/library/library'
 import { unsavedNow, unlinkOnClear } from '@/live/history'
@@ -37,8 +38,29 @@ export function libraryNewer(it: SetlistItem): boolean {
 
 export type SaveItemResult = { ok: true; text: string } | { ok: false; text: string; cancelled?: boolean }
 
-/** 지금 슬라이드를 곡 원본에 저장 */
+/** txt 로 가져와 곡 목록에 아직 없는 항목(제목 줄 [곡 목록에 저장]) */
+export const isUnregistered = (it: SetlistItem): boolean => isFileSongId(it.songId)
+
+/** 가져온 항목을 이 기기 곡 목록에 새 곡으로 등록하고 선곡 항목을 그 곡에 연결. 같은 제목이 있으면 묻는다(덮어쓰지 않음) */
+export async function registerItem(it: SetlistItem): Promise<SaveItemResult> {
+  await loadCache()
+  const title = it.title.trim()
+  const same = lib.songs.value.some((s) => s.title.trim() === title)
+  if (same && !confirm(`곡 목록에 같은 제목 "${title}" 곡이 이미 있습니다.\n그래도 새 곡으로 저장할까요? (있는 곡은 그대로)`)) {
+    return { ok: false, text: '저장하지 않았습니다', cancelled: true }
+  }
+  try {
+    const r = await saveSong({ title, slides: withoutEnd(it.slides) })
+    live.setlist.linkSong(it.key, r.song.id)
+  } catch (e) {
+    return { ok: false, text: `저장하지 못했습니다: ${e instanceof Error ? e.message : e}` }
+  }
+  return { ok: true, text: `"${title}" 을(를) 곡 목록에 저장했습니다(이 기기 — DB 엔 곡 목록의 ⬆ 업로드로)` }
+}
+
+/** 지금 슬라이드를 곡 원본에 저장(가져온 곡이면 곡 목록에 새로 등록) */
 export async function saveItemToSong(it: SetlistItem): Promise<SaveItemResult> {
+  if (isUnregistered(it)) return registerItem(it)
   await loadCache()
   const song = lib.byId.value.get(it.songId)
   if (!song) return { ok: false, text: `"${it.title}" 은(는) 이 기기의 곡 목록에 없어 원본에 저장할 수 없습니다 — 곡 목록에서 새 곡으로 등록하세요` }
@@ -80,7 +102,8 @@ export async function removeItemAsk(it: SetlistItem): Promise<{ text: string; wa
   if (i < 0) return null
   const onAir = i === live.state.itemIndex
   if (!isChanged(it)) {
-    const msg = onAir ? `송출 중인 "${it.title}"을(를) 선곡에서 뺄까요? 자막이 내려갑니다.\n곡 목록의 곡은 그대로입니다.` : `"${it.title}"을(를) 선곡에서 뺄까요?\n곡 목록의 곡은 그대로입니다.`
+    const keep = isUnregistered(it) ? '가져온 txt 파일은 PC 에 그대로입니다.' : '곡 목록의 곡은 그대로입니다.'
+    const msg = onAir ? `송출 중인 "${it.title}"을(를) 선곡에서 뺄까요? 자막이 내려갑니다.\n${keep}` : `"${it.title}"을(를) 선곡에서 뺄까요?\n${keep}`
     if (!confirm(msg)) return null
     live.setlist.remove(it.key)
     return null
