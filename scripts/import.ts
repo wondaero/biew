@@ -93,9 +93,14 @@ async function main() {
     const sb = createClient(url, key, { auth: { persistSession: false } })
     if (onlyFixed && upRows.length) {
       // DB 가 예전 파서 결과 그대로인 곡만(손으로 고친 곡은 건너뜀). DB 에 없는 곡은 새로 들어감
-      const { data, error } = await sb.from('songs').select('source_file, slides').in('source_file', upRows.map((x) => x.source_file))
-      if (error) throw new Error(`DB 읽기 실패: ${error.message}`)
-      const db = new Map((data ?? []).map((x) => [x.source_file as string, JSON.stringify(x.slides)]))
+      // 곡 이름으로 거르면(in) 주소가 길고 괄호 등 특수문자 때문에 실패함(겪음) → 전체를 1000곡씩 받아 대조
+      const db = new Map<string, string>()
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await sb.from('songs').select('source_file, slides').not('source_file', 'is', null).order('id').range(from, from + 999)
+        if (error) throw new Error(`DB 읽기 실패: ${error.message}`)
+        for (const x of data ?? []) db.set(x.source_file as string, JSON.stringify(x.slides))
+        if ((data ?? []).length < 1000) break
+      }
       upRows = upRows.filter((x) => {
         const cur = db.get(x.source_file)
         const ok = cur === undefined || cur === JSON.stringify(fixed.find((f) => f.file === x.source_file)!.legacy)
