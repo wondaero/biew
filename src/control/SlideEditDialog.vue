@@ -8,6 +8,8 @@
  *    송출·미리보기 위치는 같은 글을 가리키도록 liveStore.editSlides 가 옮긴다.
  *  - [삭제](2026-11-22 사용자 요청): 그 장(같은 글 모두가 켜져 있으면 그 N장)을 지운다 — 확인창에 몇 장인지. 오늘 선곡만.
  *    송출 중인 장이면 BLANK. 곡의 마지막 한 장은 못 지운다(곡을 빼려면 선곡에서).
+ *  - insert(2026-12-13 사용자 요청, ⋯ → 앞에 추가·뒤에 추가): 같은 창을 빈 칸으로 열어 새 장을 쓴다. 글을 넣고 [추가]해야
+ *    생긴다(취소하면 아무것도 안 생김 — 빈 장이 송출에 섞이지 않게). 빈 줄 = 여러 장. 삭제·같은 글 모두는 없음.
  *  - Ctrl/⌘+Enter 저장 · Esc 닫기. 열린 동안 송출 단축키 막음, 뒤로가기 = 닫기.
  */
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
@@ -21,23 +23,24 @@ import OnAirStrip from './OnAirStrip.vue'
 import { canAutoFocus } from '@/lib/device'
 import { realCount } from '@shared/endSlide'
 
-const props = defineProps<{ itemKey: string; slideIndex: number }>()
+const props = defineProps<{ itemKey: string; slideIndex: number; insert?: 'before' | 'after' }>()
 const emit = defineEmits<{ close: []; save: [p: { pieces: string[]; indexes: number[] }] }>()
 const live = useLive()
 
 const item = computed(() => live.state.setlist.find((x) => x.key === props.itemKey))
-const original = item.value?.slides[props.slideIndex] ?? ''
+const original = props.insert ? '' : item.value?.slides[props.slideIndex] ?? ''
 const text = ref(original)
 const sameAll = ref(false) // 기본 꺼짐(2026-11-26 사용자 결정 — 필요할 때 체크해서 같은 글 모두)
 const box = ref<HTMLTextAreaElement>()
 
 /** 고친 글 → 장들(빈 줄 = 나누기) */
 const pieces = computed(() => parseSlideEdit(text.value))
-const error = computed(() => (pieces.value ? '' : '글을 입력하세요'))
+const error = computed(() => (pieces.value || (props.insert && !text.value) ? '' : '글을 입력하세요')) // 새 장은 빈 칸으로 열리므로 처음엔 안 띄움
 const changed = computed(() => !!pieces.value && (pieces.value.length > 1 || pieces.value[0] !== original))
 const same = computed(() => (item.value ? sameTextIndexes(item.value.slides, original) : []))
 const itemIndex = computed(() => live.state.setlist.findIndex((x) => x.key === props.itemKey))
 const onAirNote = computed(() => {
+  if (props.insert) return ''
   const a = onAir(live.state)
   const hit = (j: number) => a.itemIndex === itemIndex.value && a.slideIndex === j
   const targets = sameAll.value ? same.value : [props.slideIndex]
@@ -67,6 +70,8 @@ function save() {
   if (!changed.value || !item.value) return
   emit('save', { pieces: pieces.value!, indexes: sameAll.value ? same.value : [props.slideIndex] })
 }
+const heading = props.insert ? '새 장 추가' : '슬라이드 수정'
+const whereNote = props.insert === 'before' ? `${props.slideIndex + 1}장 앞에` : props.insert === 'after' ? `${props.slideIndex + 1}장 뒤에` : `${props.slideIndex + 1}장`
 function close() {
   if (changed.value && !confirm('고친 내용을 버리고 닫을까요?')) return false
   emit('close')
@@ -88,35 +93,37 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <div class="se-backdrop" @mousedown.self="close()">
-    <div class="se m-full" role="dialog" aria-modal="true" aria-label="슬라이드 수정">
+    <div class="se m-full" role="dialog" aria-modal="true" :aria-label="heading">
       <header>
         <div class="row">
-          <h2>슬라이드 수정</h2>
+          <h2>{{ heading }}</h2>
           <button class="x" title="닫기 (Esc)" @click="close()">✕</button>
         </div>
-        <small class="where">{{ item?.title }} · {{ slideIndex + 1 }}장</small>
+        <small class="where">{{ item?.title }} · {{ whereNote }}</small>
       </header>
       <OnAirStrip />
       <div class="body">
         <textarea ref="box" v-model="text" class="txt" rows="5" spellcheck="false" aria-label="슬라이드 글" />
         <p v-if="error" class="err">{{ error }}</p>
-        <p class="hint">빈 줄을 넣으면 그 자리에서 장이 나뉩니다(뒤에 새 장 추가도 같은 방법).</p>
-        <p v-if="pieces && pieces.length > 1" class="split">✂ {{ pieces.length }}장으로 나뉩니다{{ sameAll && same.length > 1 ? ` — 같은 글 ${same.length}곳 모두` : '' }}</p>
+        <p v-if="insert" class="hint">빈 줄을 넣으면 여러 장으로 나뉘어 들어갑니다.</p>
+        <p v-else class="hint">빈 줄을 넣으면 그 자리에서 장이 나뉩니다(뒤에 새 장 추가도 같은 방법).</p>
+        <p v-if="insert && pieces && pieces.length > 1" class="split">＋ {{ pieces.length }}장이 들어갑니다</p>
+        <p v-else-if="pieces && pieces.length > 1" class="split">✂ {{ pieces.length }}장으로 나뉩니다{{ sameAll && same.length > 1 ? ` — 같은 글 ${same.length}곳 모두` : '' }}</p>
         <div class="pvs" :class="{ many: pieces && pieces.length > 1 }">
           <div v-for="(p, k) in pieces ?? [text]" :key="k" class="pv">
             <span v-if="pieces && pieces.length > 1" class="no">{{ k + 1 }}</span>
             <SlideRender :text="p" :style-cfg="live.state.style" :animate="false" />
           </div>
         </div>
-        <label v-if="same.length > 1" class="chk"><input v-model="sameAll" type="checkbox" /> 이 곡에서 같은 글 {{ same.length }}장 모두 고치기</label>
+        <label v-if="!insert && same.length > 1" class="chk"><input v-model="sameAll" type="checkbox" /> 이 곡에서 같은 글 {{ same.length }}장 모두 고치기</label>
         <p class="hint">오늘 선곡에만 바뀝니다. 곡 원본에 남기려면 슬라이드 목록의 곡 제목 줄 <b>[저장]</b>.</p>
         <p v-if="onAirNote" class="air">{{ onAirNote }}</p>
       </div>
       <footer>
-        <button class="danger-line del" :disabled="!canDelete" :title="deleteTitle" @click="remove">이 장 삭제</button>
-        <small class="keys">Ctrl+Enter 저장 · Esc 닫기</small>
+        <button v-if="!insert" class="danger-line del" :disabled="!canDelete" :title="deleteTitle" @click="remove">이 장 삭제</button>
+        <small class="keys">Ctrl+Enter {{ insert ? '추가' : '저장' }} · Esc 닫기</small>
         <button @click="close()">취소</button>
-        <button class="primary" :disabled="!changed" @click="save">저장</button>
+        <button class="primary" :disabled="!changed" @click="save">{{ insert ? '추가' : '저장' }}</button>
       </footer>
     </div>
   </div>

@@ -18,7 +18,7 @@ import * as nav from './nav'
 import { uid } from '@/lib/uid'
 import type { Cursor } from './nav'
 import { ensureEnd, hasProperEnd, isEndSlide, realCount } from '@shared/endSlide'
-import { remapIndex, replaceSlides, duplicateAt, duplicateIndex, moveAt, moveIndex } from '@/control/slideEdit'
+import { remapIndex, replaceSlides, duplicateAt, duplicateIndex, moveAt, moveIndex, insertAt, insertIndex } from '@/control/slideEdit'
 import { itemFingerprint } from '@shared/history'
 
 export type Role = 'host' | 'remote'
@@ -255,6 +255,14 @@ const setlist = {
   replace: setSetlist,
   /** 장 복사(바로 뒤에) — 오늘 선곡만. 송출·FREEZE·미리보기는 같은 장을 계속 가리킨다 */
   duplicateSlide(key: string, j: number) { reshape(key, (sl) => (j >= 0 && j < sl.length && !isEndSlide(sl[j]) ? duplicateAt(sl, j) : null), (x) => duplicateIndex(x, j)) },
+  /**
+   * 새 장 끼우기(⋯ → 앞에 추가·뒤에 추가) — 오늘 선곡만. at = 0 … 값 있는 장 수(곡 끝 빈 장 뒤로는 못 넣음).
+   * 송출·FREEZE·미리보기는 같은 장을 계속 가리킨다(앞에 넣으면 번호만 밀림 — 송출 화면은 그대로).
+   */
+  insertSlides(key: string, at: number, pieces: string[]) {
+    if (!pieces.length) return
+    reshape(key, (sl) => (at >= 0 && at <= realCount(sl) ? insertAt(sl, at, pieces) : null), (x) => insertIndex(x, at, pieces.length))
+  },
   /** 장 순서 바꾸기(끌기) — 오늘 선곡만. 송출·FREEZE·미리보기는 같은 장을 따라간다 */
   moveSlide(key: string, from: number, to: number) {
     reshape(key, (sl) => (from !== to && from >= 0 && to >= 0 && from < realCount(sl) && to < realCount(sl) ? moveAt(sl, from, to) : null) /* 끝 빈 장은 끌 수도, 그 뒤로 놓을 수도 없음 */, (x) => moveIndex(x, from, to))

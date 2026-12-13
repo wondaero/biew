@@ -79,6 +79,15 @@ async function menuEdit() {
   await backSettled()
   editing.value = { key: m.key, j: m.j }
 }
+/** ⋯ → 앞에 추가 / 뒤에 추가(2026-12-13 사용자 요청): 빈 편집 창 → [추가]해야 장이 생김. 오늘 선곡만 */
+async function menuInsert(where: 'before' | 'after') {
+  const m = menu.value
+  menu.value = null
+  if (!m) return
+  await nextTick()
+  await backSettled()
+  editing.value = { key: m.key, j: m.j, insert: where }
+}
 function menuCopy() {
   const m = menu.value
   menu.value = null
@@ -181,7 +190,7 @@ watch(
 
 // ── 슬라이드 한 장 고치기(✎) — 선곡은 즉시, 곡 원본은 그 글만(src/control/slideEdit.ts) ──
 const lib = useLibrary()
-const editing = ref<{ key: string; j: number } | null>(null)
+const editing = ref<{ key: string; j: number; insert?: 'before' | 'after' } | null>(null)
 const notice = ref<{ text: string; warn: boolean } | null>(null)
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 function say(text: string, warn = false) {
@@ -194,6 +203,11 @@ function saveEdit(p: { pieces: string[]; indexes: number[] }) {
   const e = editing.value
   const it = e && live.state.setlist.find((x) => x.key === e.key)
   if (!e || !it) return
+  if (e.insert) {
+    editing.value = null
+    live.setlist.insertSlides(e.key, e.insert === 'before' ? e.j : e.j + 1, p.pieces)
+    return say(`${e.j + 1}장 ${e.insert === 'before' ? '앞' : '뒤'}에 ${p.pieces.length}장 추가했습니다 — 오늘 선곡만(곡 원본은 곡 제목 줄 [원본에 저장]으로)`)
+  }
   const removing = p.pieces.length === 0
   const r = live.setlist.editSlides(e.key, p.indexes, p.pieces)
   if (r !== 'ok') {
@@ -282,9 +296,11 @@ defineExpose({ scrollToItem, scrollToLive })
           <span v-else v-fit-lines="textOf(it, c.j)" class="txt">{{ textOf(it, c.j) }}</span>
         </button>
         <!-- ⋯ = 카드 밖 형제 버튼(카드 클릭 = 송출). 그림 장은 편집 없이 복사만(그림은 PowerPoint 에서 고쳐 다시 넣기) -->
-        <button v-if="isHost && !isEndSlide(textOf(it, c.j))" class="more" :class="{ on: isMenu(it.key, c.j) }" title="더 보기 — 편집·복사·삭제" aria-label="이 슬라이드 더 보기" aria-haspopup="menu" @click.stop="toggleMenu(it.key, c.j)">⋯</button>
+        <button v-if="isHost && !isEndSlide(textOf(it, c.j))" class="more" :class="{ on: isMenu(it.key, c.j) }" title="더 보기 — 편집·추가·복사·삭제" aria-label="이 슬라이드 더 보기" aria-haspopup="menu" @click.stop="toggleMenu(it.key, c.j)">⋯</button>
         <div v-if="isMenu(it.key, c.j)" class="more-menu" role="menu" @click.stop>
           <button v-if="!isMediaSlide(textOf(it, c.j))" role="menuitem" class="m-edit" @click="menuEdit">✎ 이 장 편집</button>
+          <button role="menuitem" class="m-ins-before" @click="menuInsert('before')">＋ 앞에 추가 <small>새 장</small></button>
+          <button role="menuitem" class="m-ins-after" @click="menuInsert('after')">＋ 뒤에 추가 <small>새 장</small></button>
           <button role="menuitem" class="m-copy" @click="menuCopy">⧉ 복사 <small>바로 뒤에</small></button>
           <button role="menuitem" class="m-del" @click="menuDelete">🗑 삭제 <small>이 장만</small></button>
         </div>
@@ -293,7 +309,7 @@ defineExpose({ scrollToItem, scrollToLive })
     </div>
     <!-- 메뉴 바깥 누르면 닫힘(PC 는 투명, 폰은 어둡게 + 메뉴는 아래 시트) -->
     <div v-if="menu" class="more-backdrop" @click="menu = null" />
-    <SlideEditDialog v-if="editing" :item-key="editing.key" :slide-index="editing.j" @close="editing = null" @save="saveEdit" />
+    <SlideEditDialog v-if="editing" :item-key="editing.key" :slide-index="editing.j" :insert="editing.insert" @close="editing = null" @save="saveEdit" />
     <SongEditor v-if="songEditing" :song="songEditing.song" :initial-slides="songEditing.initialSlides" @close="songEditing = null" @saved="onSongSaved" />
     <p v-if="notice" class="se-notice" :class="{ warn: notice.warn }" role="status">{{ notice.text }}</p>
   </section>

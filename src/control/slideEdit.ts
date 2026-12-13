@@ -63,3 +63,12 @@ export function moveIndex(old: number, from: number, to: number): number {
   if (to <= old && old < from) return old + 1
   return old
 }
+
+/**
+ * 장 추가(2026-12-13 사용자 요청, 카드 ⋯ → 앞에 추가 / 뒤에 추가): at 자리에 새 장들을 끼운다(앞 = j, 뒤 = j + 1).
+ * 오늘 선곡에만. 위치는 같은 장을 따라간다 — at 이후를 가리키던 것은 넣은 장 수만큼 뒤로(송출 대기 -1 은 그대로).
+ */
+export function insertAt(slides: readonly string[], at: number, pieces: readonly string[]): string[] {
+  return [...slides.slice(0, at), ...pieces, ...slides.slice(at)]
+}
+export const insertIndex = (old: number, at: number, n: number): number => (old >= at ? old + n : old)

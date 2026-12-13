@@ -196,6 +196,33 @@ try {
   s = await state(p)
   check('편집 창 삭제: 같은 글 모두 체크와 무관하게 그 장 하나만', real(s.setlist[0].slides).length === real(before2).length - 1 && s.setlist[0].slides[1] === before2[1])
 
+  // ⋯ → 앞에 추가 / 뒤에 추가(2026-12-13): 빈 편집 창 → [추가]해야 생김, 송출 위치는 같은 장을 따라감
+  await cellMenu(p, 0, 0)
+  check('⋯ 메뉴: [앞에 추가] [뒤에 추가]', !!(await p.$('.more-menu .m-ins-before')) && !!(await p.$('.more-menu .m-ins-after')))
+  await p.click('.more-menu .m-ins-before'); await p.waitForSelector('.se')
+  check('추가 창: 빈 칸 · 제목 "새 장 추가" · 삭제 버튼 없음 · [추가] 꺼짐',
+    (await p.$eval('.se textarea', (e) => e.value)) === '' && (await p.$eval('.se h2', (e) => e.textContent)) === '새 장 추가'
+    && !(await p.$('.se footer .del')) && await p.$eval('.se footer .primary', (b) => b.disabled && b.textContent.trim() === '추가'))
+  before2 = (await state(p)).setlist[0].slides
+  await p.click('.se footer button:not(.primary)'); await sleep(300)
+  check('추가 창 취소 → 아무것도 안 생김', !(await p.$('.se')) && JSON.stringify((await state(p)).setlist[0].slides) === JSON.stringify(before2))
+  s = await state(p)
+  const liveAt = s.itemIndex === 0 ? s.slideIndex : null
+  await cellMenu(p, 0, 0); await p.click('.more-menu .m-ins-before'); await p.waitForSelector('.se')
+  await setText(p, 'Lorem novum\n\nIpsum novum')
+  await p.click('.se footer .primary'); await sleep(400)
+  s = await state(p)
+  check('앞에 추가: 빈 줄 = 2장이 1장 앞에', s.setlist[0].slides[0] === 'Lorem novum' && s.setlist[0].slides[1] === 'Ipsum novum' && s.setlist[0].slides[2] === before2[0]
+    && real(s.setlist[0].slides).length === real(before2).length + 2, JSON.stringify(s.setlist[0].slides.length))
+  check('앞에 추가: 송출 위치는 같은 장을 따라감', liveAt === null || liveAt < 0 ? s.slideIndex === liveAt || s.itemIndex !== 0 : s.slideIndex === liveAt + 2, JSON.stringify({ liveAt, now: s.slideIndex }))
+  const lastReal = real(s.setlist[0].slides).length - 1
+  await cellMenu(p, 0, lastReal); await p.click('.more-menu .m-ins-after'); await p.waitForSelector('.se')
+  await setText(p, 'Finis novum')
+  await p.keyboard.down('Control'); await p.keyboard.press('Enter'); await p.keyboard.up('Control'); await sleep(400)
+  s = await state(p)
+  check('마지막 장 뒤에 추가(Ctrl+Enter): 곡 끝 빈 장 앞에 들어감', s.setlist[0].slides.at(-2) === 'Finis novum' && s.setlist[0].slides.at(-1) === 'biew-end:', JSON.stringify(s.setlist[0].slides.slice(-2).map((x) => x.length)))
+  check('추가하면 곡 제목 줄 "변경됨"', !!(await changedMark(p, 0)))
+
   // 끌어서 순서 바꾸기(2026-11-25): 1번 카드를 3번 자리로 — 클릭(송출)로 처리되지 않음
   before2 = (await state(p)).setlist[0].slides
   const v0 = (await state(p)).itemIndex + ':' + (await state(p)).slideIndex
@@ -250,6 +277,13 @@ try {
   const ov = await m.evaluate(() => [...document.querySelectorAll('.se *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('textarea') }).length)
   check('폰 280px: 수정 창 넘침 없음', ov === 0, `${ov}개`)
   await m.screenshot({ path: path.join(OUT, 'slideedit-280.png') })
+  await m.click('.se footer button:not(.primary):not(.del)'); await sleep(300)
+  await cellMenu(m, 0, 0); await sleep(200)
+  const sheet = await m.$eval('.more-menu', (e) => { const r = e.getBoundingClientRect(); return { n: e.querySelectorAll('button').length, ok: r.top >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1 } })
+  check('폰 280px: ⋯ 시트 5개 버튼 화면 안', sheet.n === 5 && sheet.ok, JSON.stringify(sheet))
+  await m.click('.more-menu .m-ins-after'); await m.waitForSelector('.se'); await sleep(300)
+  const ov2 = await m.evaluate(() => [...document.querySelectorAll('.se *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) && !e.closest('textarea') }).length)
+  check('폰 280px: 추가 창 넘침 없음', ov2 === 0, `${ov2}개`)
 } catch (e) { fail++; console.error('✖ 중단:', e.message) } finally {
   await browser?.close()
   console.log(`\n${fail ? '✖' : '✔'} ${pass} 통과 / ${fail} 실패`)

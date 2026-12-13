@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseSlideEdit, sameTextIndexes, replaceSlides, remapIndex, duplicateAt, duplicateIndex, moveAt, moveIndex } from '../src/control/slideEdit'
+import { parseSlideEdit, sameTextIndexes, replaceSlides, remapIndex, duplicateAt, duplicateIndex, moveAt, moveIndex, insertAt, insertIndex } from '../src/control/slideEdit'
 
 describe('parseSlideEdit', () => {
   it('줄 끝 공백·앞뒤 빈 줄·CRLF 정리 → 한 장', () => {
@@ -67,5 +67,23 @@ describe('송출 대기(-1)는 장을 바꿔도 그대로', () => {
     expect(remapIndex(-1, [0], 3)).toBe(-1)
     expect(duplicateIndex(-1, 0)).toBe(-1)
     expect(moveIndex(-1, 0, 2)).toBe(-1)
+    expect(insertIndex(-1, 0, 2)).toBe(-1)
+  })
+})
+
+describe('insertAt / insertIndex (⋯ → 앞에 추가·뒤에 추가)', () => {
+  const sl = ['A', 'B', 'C']
+  it('앞에 = j 자리, 뒤에 = j + 1 자리, 여러 장', () => {
+    expect(insertAt(sl, 1, ['x'])).toEqual(['A', 'x', 'B', 'C'])
+    expect(insertAt(sl, 2, ['x', 'y'])).toEqual(['A', 'B', 'x', 'y', 'C'])
+    expect(insertAt(sl, 0, ['x'])).toEqual(['x', 'A', 'B', 'C'])
+    expect(insertAt(sl, 3, ['x'])).toEqual(['A', 'B', 'C', 'x'])
+    expect(sl).toEqual(['A', 'B', 'C']) // 원본 그대로
+  })
+  it('위치는 같은 장을 따라감 — 넣은 자리 이후만 밀림', () => {
+    // B(1) 앞에 2장: A 그대로, B → 3, C → 4
+    expect([0, 1, 2].map((x) => insertIndex(x, 1, 2))).toEqual([0, 3, 4])
+    // B(1) 뒤에 1장: A·B 그대로, C → 3
+    expect([0, 1, 2].map((x) => insertIndex(x, 2, 1))).toEqual([0, 1, 3])
   })
 })
