@@ -1,81 +1,66 @@
 /**
- * GenCG(.gcg) 텍스트 추출. 기준 구현: doc/gcg_parse.py
+ * GenCG(.gcg) 텍스트 추출.
  *
- * 텍스트 레코드(10B): [UTF-16LE 코드 2B][00 00 00 00][01 00 00 00]
- * - 코드 0x0000 은 레코드로 인정하지 않음
- * - 0x000D 는 줄바꿈
- * - 3개 이상 연속된 구간 = 슬라이드 1장, 앞뒤 줄바꿈 trim
+ * 글 상자 모델(2026-12-13, 실제 1069곡 구조로 확인 — 장 6425개 중 98% 가 고정 간격만으로, 나머지도 글자 수 검증으로 맞음):
+ *   한 장의 글 = 글 상자 [u32 N][글자 단위 × (N-1)][끝 단위 하나 — 읽지 않음]
+ *   글자 단위 = 10B 레코드 [UTF-16LE 코드 2B][u32 a][u32 b] (a = 서식 번호, b = 1 · a+1 · a-1)
+ *             + 그 서식이 상자 안에서 처음 나오면 뒤에 서식 묶음(대개 101B 또는 38B, 글꼴에 따라 다름).
+ *   보통 장은 첫 글자만 서식 묶음이 붙고 나머지는 (0,1) 레코드가 10B 간격으로 이어진다.
+ *   글자마다 서식이 다른 장은 글자마다 묶음이 붙는다. 장 안에서 서식이 바뀌면(첫 줄 괄호 메모 등) 그 자리에만 붙는다.
+ *   0x000D 는 줄바꿈. 다음 글자 단위는 +10/+48/+111 을 먼저 보고, 아니면 가까운 단위를 찾는다 —
+ *   머리 48B 앞 표식(FF FF FF)이 있고 N 개가 정확히 이어져야 상자로 인정하므로(글자 수 검증) 잡음에서 장을 지어내지 않는다.
+ *   b 는 대개 1 · a+1 · a-1 이지만 같은 값이 고정된 상자도 있어(예: 33) 0 이 아닌 작은 수면 받는다.
  *
- * 2026-12-13 보완(사용자 제보 두 곡 — "장이 빠짐", "줄 앞 글자가 잘림"). 파일 두 개의 구조로 확인한 GenCG 의 실제 모양:
- *   한 장 = [첫 글자 레코드 (0,1)] + 서식 묶음 + 몸통.
- *   몸통 = 보통: 글자 레코드 (0,1) 연달아 + 끝 표시 [코드][2][1]
- *        또는 글자마다 서식: 글자마다 [코드][a][a+1] + 서식 묶음(한 장 안에선 바이트가 똑같음), a = 2, 4, 6 …,
- *        끝 표시 [코드][a][1] 또는 [코드][a][a-1].
- *   예전 파서(파이썬 포함)는 몸통의 보통 레코드만 읽었다 →
- *   ① 첫 글자 레코드를 늘 버림 — 보통은 줄바꿈이라 티가 안 나지만 글자면 "줄 앞 한 글자 잘림"(lead)
- *   ② 글자마다 서식 몸통은 통째로 건너뜀 — "장이 빠짐"(perChar)
- *   ③ 2글자 이하 몸통도 버림(3개 규칙) — 끝 표시가 바로 뒤에 있을 때만 읽음(shortRuns)
- *   잘못 읽지 않게: 글자마다 서식은 (2,3) 시작·같은 간격·같은 서식 묶음·a 가 2씩·끝 표시까지 모두 맞아야 하고,
- *   첫 글자는 몸통 바로 앞(지난 장 뒤, 4KB 안)의 가장 가까운 (0,1) 레코드 — 글자마다 서식이면 간격도 같아야 함.
+ * 예전 파서(legacy, doc/gcg_parse.py 기준 — (0,1) 레코드가 3개 이상 연달아 있는 구간 = 한 장)는 이 모델의 일부만 읽었다:
+ *   첫 글자를 늘 버림("줄 앞 한 글자 잘림") · 글자마다 서식인 장을 통째로 건너뜀("장이 빠짐") ·
+ *   장 안에서 서식이 바뀌면 두 장으로 쪼개거나 짧은 쪽을 버림 · 2글자 이하 장을 버림.
+ *   legacy 는 import 가 DB 의 예전 결과와 대조할 때만 쓴다.
  *
- * 모르는 모양 알림(orphans, 2026-12-13 사용자 요청 "예외 처리를 잘하게"): 위 버그는 모두 파서가 오류 없이 글자를 버린 것이라
- *   아무도 몰랐다. 그래서 다 읽은 뒤, 어느 장에도 들어가지 않은 '글자 레코드처럼 생긴 한글'([한글 코드][작은 a][a+1 · 1]) 수를 센다.
- *   0 이 아니면 모르는 모양이 남은 것 → import 요약 "확인 필요"에 곡 이름이 뜬다(그 파일을 보고 파서 보완).
- *   한글만 세는 건 잡음(그림 바이트)과 구분하려고 — 영어만 있는 장의 새 모양은 못 잡는다.
- *   장 몸통 뒤의 둘째 글 층([코드][a][1 · a-1] 이 10B 간격으로 연달아 — 대개 공백뿐, 어떤 장엔 오른쪽에 밀어 둔 괄호 메모)은
- *   가사에 넣지 않고 공백·줄바꿈 말고 글이 있으면 notes 로 센다(화면에 나오는 글인지 사용자 확인 전 — 2026-12-13).
+ * 메모 줄(notes): 장 맨 끝, 공백으로 오른쪽에 밀어 둔 줄(대개 빈 줄 다음 괄호 — 작사·출처 표시로 보임)은 가사에 넣지 않고 센다.
+ *   예전 파서 결과(=지금 DB)에도 없던 글이다. 넣기로 하면 stripNotes 를 끄면 됨.
+ * 모르는 모양 알림(orphans): 다 읽은 뒤 상자 밖에 남은 '글자 레코드처럼 생긴 한글' 수. 0 이 아니면 import 요약 "확인 필요".
+ * 안전망(fallback): 상자로 못 읽었지만 예전 규칙(3개 이상 연속)으로 읽히는 구간은 그대로 장으로 넣는다(예전보다 나빠지지 않게).
  *
- * Python 기준과 다른 점(의도적):
- * - trim 후 빈 문자열이 되는 묶음은 슬라이드로 넣지 않고 emptyBlocks 로 센다.
- * - 서로게이트 쌍은 String.fromCharCode 로 자연스럽게 결합된다.
- * - 위 ①②③.
+ * 한 화면 = 한 장(2026-12-13 사용자 결정): GenCG 한 화면에 상자가 여러 개면(85곡 139화면 — 가사 + 한 글자 표시, 화면마다 같은 상자 등)
+ *   파일 순서대로 줄바꿈으로 이어 한 장으로. ▶ 한 번 = GenCG 한 화면. 상자 위치(오른쪽 구석 등)는 사라지고 아래 줄로 붙는다.
+ *   예전 파서·지금까지의 DB 는 상자마다 한 장이었다.
+ *
+ * Python 기준과 다른 점(의도적): trim 후 빈 상자는 emptyBlocks 로 센다 · 서로게이트 쌍은 String.fromCharCode 로 결합.
  */
 export const GCG_MAGIC = '\x13Compix Media, Inc.'
 const RECORD = 10
 const MIN_RUN = 3
-const MAX_STYLE = 4096
+const MAX_N = 5000
+const MAX_STYLE = 2048
+const COMMON_STRIDES = [10, 48, 111]
+/** 이만큼 이상 공백으로 밀린 맨 끝 줄 = 메모 */
+const NOTE_INDENT = 8
+/**
+ * 상자 사이가 이보다 가까우면 같은 화면(페이지). 실제 파일: 화면 사이 약 22KB(미리보기 그림으로 보임), 같은 화면 상자 사이 ≤ 300B.
+ * 미리보기가 없는 다른 판의 파일이면 화면이 합쳐질 수 있음 — import 요약의 장 수로 확인할 것.
+ */
+export const PAGE_GAP = 2000
 
 export interface GcgParseResult {
   slides: string[]
   emptyBlocks: number
   hasMagic: boolean
-  /** 글자마다 서식이 붙은 장 수(예전 파서가 통째로 빠뜨리던 것) */
-  perChar: number
-  /** 끝 표시로 확인한 2글자 이하 장 수(예전 파서가 빠뜨리던 것) */
-  shortRuns: number
-  /** 첫 글자를 되찾은 장 수 — 줄바꿈이 아닌 글자만(예전 파서가 "앞 한 글자"를 자르던 것) */
-  leads: number
-  /** 어느 장에도 안 들어간 '글자 레코드처럼 생긴 한글' 수 — 0 이 아니면 모르는 모양(확인 필요) */
+  /** 읽은 글 상자 수(빈 상자 포함) */
+  boxes: number
+  /** 상자가 여러 개인 화면 수(한 장으로 묶음) */
+  multiBoxPages: number
+  /** 상자로 못 읽어 예전 규칙으로 읽은 장 수 — 0 이 아니면 모르는 모양 */
+  fallback: number
+  /** 상자 밖에 남은 '글자 레코드처럼 생긴 한글' 수 — 0 이 아니면 모르는 모양(확인 필요) */
   orphans: number
-  /** 둘째 글 층에 글(공백·줄바꿈 아님)이 있는 수 — 메모일 수 있음, 가사엔 안 넣음 */
+  /** 가사에서 뺀 메모 줄 수(장 끝, 공백으로 오른쪽에 밀린 줄) */
   notes: number
-}
-
-/** 둘째 글 층: j 부터 [코드≠0][a][b] 가 같은 (a,b) 로 10B 간격 3개 이상(a ≥ 2, b = 1 또는 a-1). 길이(레코드 수)·글 여부 */
-function layerRun(d: Uint8Array, j: number): { n: number; text: boolean } | null {
-  if (j + RECORD > d.length || code(d, j) === 0) return null
-  const a = u32(d, j + 2), b = u32(d, j + 6)
-  if (a < 2 || a > 100000 || (b !== 1 && b !== a - 1)) return null
-  let k = j, n = 0, text = false
-  while (k + RECORD <= d.length && code(d, k) !== 0 && u32(d, k + 2) === a && u32(d, k + 6) === b) {
-    const c = code(d, k)
-    if (c !== 0x20 && c !== 0x0d) text = true
-    n++; k += RECORD
-  }
-  return n >= MIN_RUN ? { n, text } : null
-}
-
-const isHangul = (c: number) => c >= 0xac00 && c <= 0xd7a3
-/** 글자 레코드처럼 생긴 한글: [한글][a][a+1] 또는 [한글][a][1] (a 는 작은 수) */
-function looksLikeChar(d: Uint8Array, j: number): boolean {
-  if (j + RECORD > d.length || !isHangul(code(d, j))) return false
-  const a = u32(d, j + 2), b = u32(d, j + 6)
-  return a < 100000 && (b === a + 1 || b === 1)
 }
 
 const u32 = (d: Uint8Array, j: number) => (d[j]! | (d[j + 1]! << 8) | (d[j + 2]! << 16) | (d[j + 3]! << 24)) >>> 0
 const code = (d: Uint8Array, j: number) => d[j]! | (d[j + 1]! << 8)
 
+/** 예전 규칙의 레코드: [코드≠0][0][1] */
 function isRecord(d: Uint8Array, j: number): boolean {
   return (
     (d[j] !== 0 || d[j + 1] !== 0) &&
@@ -84,15 +69,50 @@ function isRecord(d: Uint8Array, j: number): boolean {
   )
 }
 
-/** 끝 표시: [아무 코드][a][1] 또는 [아무 코드][a][a-1] */
-function isEnd(d: Uint8Array, j: number, a: number): boolean {
-  if (j < 0 || j + RECORD > d.length || u32(d, j + 2) !== a) return false
-  const b = u32(d, j + 6)
-  return b === 1 || b === a - 1
+/** 글자 단위 레코드: 글이 될 수 있는 코드 + 서식 번호 a + b(1 · a+1 · a-1) */
+function isUnit(d: Uint8Array, j: number): boolean {
+  if (j < 0 || j + RECORD > d.length) return false
+  const c = code(d, j)
+  if (!(c === 0x0d || (c >= 0x20 && c < 0xfffe))) return false
+  const a = u32(d, j + 2), b = u32(d, j + 6)
+  return a < MAX_N && b >= 1 && b < MAX_N
 }
 
-/** 글이 될 수 있는 코드(첫 글자 확인용) — 줄바꿈·공백 이상, 서로게이트 반쪽·제어 문자 아님 */
-const isTextCode = (c: number) => c === 0x0d || (c >= 0x20 && c < 0xd800) || (c >= 0xe000 && c < 0xfffe)
+/** p 에 글 상자가 있으면 글자 코드들과 끝(마지막 읽은 단위 다음) */
+function readBox(d: Uint8Array, p: number): { codes: number[]; end: number } | null {
+  if (p + 4 + RECORD > d.length || !hasBoxMark(d, p)) return null
+  const N = u32(d, p)
+  if (N < 2 || N > MAX_N) return null
+  let j = p + 4
+  if (!isUnit(d, j)) return null
+  const codes = [code(d, j)]
+  while (codes.length < N - 1) {
+    let s = 0
+    for (const c of COMMON_STRIDES) if (isUnit(d, j + c)) { s = c; break }
+    // 1바이트 앞 자리도 단위처럼 보일 수 있다([묶음 끝 바이트][코드 낮은 바이트]…, a·b 가 256 배) — 바로 뒤도 단위면 그쪽이 진짜
+    if (!s) for (let t = RECORD + 1; t <= RECORD + MAX_STYLE; t++) if (isUnit(d, j + t)) { s = isUnit(d, j + t + 1) ? t + 1 : t; break }
+    if (!s) return null
+    j += s
+    codes.push(code(d, j))
+  }
+  return { codes, end: j + RECORD }
+}
+
+/**
+ * 글 상자 머리 앞 표식: 48B 앞에 FF FF FF (실제 상자 6130개 모두 — 2026-12-13).
+ * 글자 단위 규칙(b ≥ 1)이 넓어서, 표식 없이 받으면 1바이트 어긋난 머리가 글자 수까지 우연히 맞는 일이 생긴다(테스트로 겪음).
+ */
+function hasBoxMark(d: Uint8Array, p: number): boolean {
+  return p >= 48 && d[p - 48] === 0xff && d[p - 47] === 0xff && d[p - 46] === 0xff
+}
+
+const isHangul = (c: number) => c >= 0xac00 && c <= 0xd7a3
+/** 글자 레코드처럼 생긴 한글: [한글][a][a+1 · 1] (a 는 작은 수) */
+function looksLikeChar(d: Uint8Array, j: number): boolean {
+  if (j + RECORD > d.length || !isHangul(code(d, j))) return false
+  const a = u32(d, j + 2), b = u32(d, j + 6)
+  return a < 100000 && (b === a + 1 || b === 1)
+}
 
 export function hasGcgMagic(d: Uint8Array): boolean {
   if (d.length < GCG_MAGIC.length) return false
@@ -100,107 +120,110 @@ export function hasGcgMagic(d: Uint8Array): boolean {
   return true
 }
 
-/** 글자마다 서식 몸통 — i 가 (2,3) 레코드일 때. 성공하면 글자 코드들·간격·끝 표시 다음 위치 */
-function perCharRun(d: Uint8Array, i: number): { codes: number[]; stride: number; end: number } | null {
-  if (i + RECORD > d.length || code(d, i) === 0 || u32(d, i + 2) !== 2 || u32(d, i + 6) !== 3) return null
-  // 간격 = 다음 글자(4,5) 또는 끝 표시(4,·)까지
-  let stride = 0
-  for (let j = i + RECORD + 1; j + RECORD <= d.length && j - i <= RECORD + MAX_STYLE; j++) {
-    if (u32(d, j + 2) === 4 && (u32(d, j + 6) === 5 || isEnd(d, j, 4))) { stride = j - i; break }
-  }
-  if (!stride) return null
-  const style = d.subarray(i + RECORD, i + stride)
-  const sameStyle = (j: number) => { for (let k = 0; k < style.length; k++) if (d[j + RECORD + k] !== style[k]) return false; return true }
-  const codes: number[] = []
-  for (let j = i, a = 2; j + RECORD <= d.length; j += stride, a += 2) {
-    if (a > 2 && isEnd(d, j, a)) return { codes, stride, end: j + RECORD }
-    if (code(d, j) === 0 || u32(d, j + 2) !== a || u32(d, j + 6) !== a + 1) return null
-    codes.push(code(d, j))
-    // 마지막 글자 뒤 서식 묶음은 조금 다를 수 있음(실제 파일에서 1바이트) — 바로 뒤가 끝 표시일 때만 허용
-    if (!sameStyle(j)) return isEnd(d, j + stride, a + 2) ? { codes, stride, end: j + stride + RECORD } : null
-  }
-  return null
+const toText = (codes: readonly number[]) => {
+  let t = ''
+  for (const c of codes) t += c === 0x0d ? '\n' : String.fromCharCode(c)
+  return t
 }
 
-/** 몸통 바로 앞의 첫 글자 레코드 (0,1) — from(지난 장 끝) 뒤, 가장 가까운 것. gap 을 주면 그 간격만 */
-function findLead(d: Uint8Array, body: number, from: number, gap?: number): number {
-  for (let s = gap ?? RECORD + 1; s <= (gap ?? RECORD + MAX_STYLE); s++) {
-    const j = body - s
-    if (j < from) return -1
-    if (isRecord(d, j) && isTextCode(code(d, j))) return j
+/** 앞뒤의 빈 줄(공백만 있는 줄 포함) 제거 + 맨 끝 메모 줄 떼기 */
+function clean(raw: string, stripNotes: boolean): { text: string; notes: number } {
+  const lines = raw.split('\n')
+  const blank = (l: string) => l.trim() === ''
+  let notes = 0
+  const trimEnd = () => { while (lines.length && blank(lines[lines.length - 1]!)) lines.pop() }
+  trimEnd()
+  if (stripNotes) {
+    while (lines.length > 1) {
+      const last = lines[lines.length - 1]!
+      const indent = last.length - last.trimStart().length
+      if (indent < NOTE_INDENT) break
+      lines.pop(); notes++; trimEnd()
+    }
   }
-  return -1
+  while (lines.length && blank(lines[0]!)) lines.shift()
+  return { text: lines.join('\n'), notes }
 }
 
-/** legacy = 2026-12-13 이전 규칙(비교용 — import 가 DB 의 옛 결과와 대조할 때) */
-export function parseGcg(d: Uint8Array, opts: { legacy?: boolean } = {}): GcgParseResult {
+/** legacy = 예전 규칙(비교용 — import 가 DB 의 옛 결과와 대조할 때) */
+export function parseGcg(d: Uint8Array, opts: { legacy?: boolean; stripNotes?: boolean } = {}): GcgParseResult {
+  if (opts.legacy) return parseLegacy(d)
+  const stripNotes = opts.stripNotes ?? true
   const slides: string[] = []
-  let emptyBlocks = 0, perChar = 0, shortRuns = 0, leads = 0
-  const n = d.length
-  let i = 0
-  let lastEnd = 0 // 지난 장이 끝난 자리 — 첫 글자를 그 앞에서 찾지 않게
-  const codes: number[] = []
-  /** 장으로 읽은 바이트 구간 [시작, 끝) — orphans 셀 때 뺌 */
+  let emptyBlocks = 0, boxes = 0, fallback = 0, notes = 0
+  let multiBoxPages = 0
   const used: [number, number][] = []
+  /** 지금 화면(페이지)에 모은 상자 글 — 상자 사이가 PAGE_GAP 안이면 같은 화면 */
+  let page: string[] = [], pageEnd = -Infinity, pageBoxes = 0
+  const flush = () => {
+    if (pageBoxes > 1) multiBoxPages++
+    const t = page.join('\n')
+    if (t) slides.push(t)
+    else if (pageBoxes) emptyBlocks++
+    page = []; pageBoxes = 0
+  }
+  const add = (raw: string, start: number, end: number, own = false) => {
+    if (own || start - pageEnd >= PAGE_GAP) flush()
+    const r = clean(raw, stripNotes)
+    notes += r.notes
+    if (r.text) page.push(r.text)
+    pageBoxes++
+    pageEnd = end
+    if (own) { flush(); pageEnd = -Infinity }
+  }
 
-  const push = (cs: readonly number[], body: number, gap?: number) => {
-    let all = cs
-    if (!opts.legacy) {
-      const lead = findLead(d, body, lastEnd, gap)
-      if (lead >= 0) {
-        used.push([lead, lead + RECORD])
-        all = [code(d, lead), ...cs]
-        if (code(d, lead) !== 0x0d) leads++
+  const n = d.length
+  for (let p = 0; p + 4 + RECORD <= n; p++) {
+    const box = readBox(d, p)
+    if (box) {
+      boxes++
+      add(toText(box.codes), p, box.end)
+      used.push([Math.max(0, p - 64), box.end]) // 머리 앞 64B 는 상자 정보(값이 우연히 한글 범위일 때가 있음 — orphans 에서 뺌)
+      p = box.end - 1
+      continue
+    }
+    // 안전망: 예전 규칙(3개 이상 연속 레코드)
+    if (isRecord(d, p)) {
+      let j = p
+      while (j + RECORD <= n && isRecord(d, j)) j += RECORD
+      if ((j - p) / RECORD >= MIN_RUN) {
+        const cs: number[] = []
+        for (let k = p; k < j; k += RECORD) cs.push(code(d, k))
+        fallback++
+        add(toText(cs), p, j, true)
+        used.push([p, j])
+        p = j - 1
       }
     }
-    let txt = ''
-    for (const c of all) txt += c === 0x0d ? '\n' : String.fromCharCode(c)
-    txt = txt.replace(/^\n+|\n+$/g, '')
-    if (txt) slides.push(txt)
-    else emptyBlocks++
-    return !!txt
   }
 
+  flush()
+
+  let orphans = 0, u = 0
+  for (let j = 0; j + RECORD <= n; j++) {
+    while (u < used.length && used[u]![1] <= j) u++
+    if (u < used.length && used[u]![0] <= j) { j = used[u]![1] - 1; continue }
+    if (looksLikeChar(d, j)) { orphans++; j += RECORD - 1 }
+  }
+  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), boxes, multiBoxPages, fallback, orphans, notes }
+}
+
+/** 예전 규칙 그대로: [코드≠0][0][1] 레코드 3개 이상 연속 = 한 장, 앞뒤 줄바꿈 trim */
+function parseLegacy(d: Uint8Array): GcgParseResult {
+  const slides: string[] = []
+  let emptyBlocks = 0
+  const n = d.length
+  let i = 0
   while (i < n - RECORD) {
     let j = i
-    codes.length = 0
-    while (j + RECORD <= n && isRecord(d, j)) {
-      codes.push(d[j]! | (d[j + 1]! << 8))
-      j += RECORD
-    }
-    if (codes.length >= MIN_RUN) {
-      push(codes, i)
-      used.push([i, j])
-      i = lastEnd = j
-      continue
-    }
-    if (opts.legacy) { i += 1; continue }
-    if (codes.length && isEnd(d, j, 2)) {
-      if (push(codes, i)) shortRuns++
-      used.push([i, j + RECORD])
-      i = lastEnd = j + RECORD
-      continue
-    }
-    const pc = perCharRun(d, i)
-    if (pc) {
-      if (push(pc.codes, i, pc.stride)) perChar++
-      used.push([i, pc.end])
-      i = lastEnd = pc.end
-      continue
-    }
-    i += 1
+    const cs: number[] = []
+    while (j + RECORD <= n && isRecord(d, j)) { cs.push(code(d, j)); j += RECORD }
+    if (cs.length >= MIN_RUN) {
+      const txt = toText(cs).replace(/^\n+|\n+$/g, '')
+      if (txt) slides.push(txt)
+      else emptyBlocks++
+      i = j
+    } else i += 1
   }
-  let orphans = 0, notes = 0
-  if (!opts.legacy) {
-    used.sort((x, y) => x[0] - y[0])
-    let u = 0
-    for (let j = 0; j + RECORD <= n; j++) {
-      while (u < used.length && used[u]![1] <= j) u++
-      if (u < used.length && used[u]![0] <= j) { j = used[u]![1] - 1; continue } // 읽은 구간은 건너뜀
-      const layer = layerRun(d, j)
-      if (layer) { if (layer.text) notes++; j += layer.n * RECORD - 1; continue }
-      if (looksLikeChar(d, j)) { orphans++; j += RECORD - 1 }
-    }
-  }
-  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), perChar, shortRuns, leads, orphans, notes }
+  return { slides, emptyBlocks, hasMagic: hasGcgMagic(d), boxes: 0, multiBoxPages: 0, fallback: 0, orphans: 0, notes: 0 }
 }

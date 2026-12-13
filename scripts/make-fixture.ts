@@ -1,70 +1,71 @@
 /** 테스트용 합성 .gcg 생성 (Lorem ipsum). npm run fixture -- <출력폴더> */
 import { writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { GCG_MAGIC } from '../shared/gcg/parse.ts'
+import { GCG_MAGIC, PAGE_GAP } from '../shared/gcg/parse.ts'
 
-export function encodeSlide(text: string): Uint8Array {
-  const out = new Uint8Array(text.length * 10)
-  for (let k = 0; k < text.length; k++) {
-    const c = text[k] === '\n' ? 0x0d : text.charCodeAt(k)
-    out.set([c & 0xff, c >> 8, 0, 0, 0, 0, 1, 0, 0, 0], k * 10)
-  }
-  return out
-}
-
-/** 보통 장의 끝 표시 [00 00][2][1] */
-export const END_MARK = new Uint8Array([0, 0, 2, 0, 0, 0, 1, 0, 0, 0])
-
-/**
- * 글자마다 서식이 붙은 장(GenCG — shared/gcg/parse.ts 설명): 글자마다 [코드][a][a+1] + 서식 묶음, a = 2, 4, …,
- * 끝 표시 [00 00][a][1]. 서식 묶음은 아무 바이트(한 장 안에선 같음)
- */
-export function encodePerChar(text: string, styleLen = 101, styleByte = 0x25): Uint8Array {
-  const style = new Uint8Array(styleLen).map((_, k) => (k * 13 + styleByte) & 0xff)
-  const stride = 10 + styleLen
-  const out = new Uint8Array(text.length * stride + 10)
-  const u32 = (o: number, v: number) => out.set([v & 0xff, (v >> 8) & 0xff, 0, 0], o)
-  for (let k = 0; k < text.length; k++) {
-    const c = text[k] === '\n' ? 0x0d : text.charCodeAt(k)
-    const o = k * stride
-    out.set([c & 0xff, c >> 8], o); u32(o + 2, 2 * k + 2); u32(o + 6, 2 * k + 3)
-    out.set(style, o + 10)
-  }
-  const e = text.length * stride
-  u32(e + 2, 2 * text.length + 2); u32(e + 6, 1)
-  return out
-}
-
-/**
- * 실제 GenCG 모양의 한 장(2026-12-13 실제 파일 두 개로 확인): [첫 글자 (0,1)] + 서식 묶음 + 몸통.
- * perChar = 몸통이 글자마다 서식(끝 표시 [a][a-1], 마지막 서식 묶음 1바이트 다름), 아니면 보통 몸통 + 끝 표시 [2][1].
- */
-export function encodeRealSlide(text: string, perChar = false, styleLen = 101): Uint8Array {
-  const style = new Uint8Array(styleLen).map((_, k) => (k * 13 + 0x25) & 0xff)
-  const c0 = text[0] === '\n' ? 0x0d : text.charCodeAt(0)
-  const lead = new Uint8Array([c0 & 0xff, c0 >> 8, 0, 0, 0, 0, 1, 0, 0, 0, ...style])
-  const rest = text.slice(1)
-  if (!perChar) return new Uint8Array([...lead, ...encodeSlide(rest), 0x20, 0, 2, 0, 0, 0, 1, 0, 0, 0])
-  const body = encodePerChar(rest, styleLen)
-  const stride = 10 + styleLen
-  { const q = (rest.length - 1) * stride + 10 + 11; body[q] = body[q]! ^ 0x55 } // 마지막 서식 묶음 1바이트 다름
-  const e = rest.length * stride
-  body.set([(2 * rest.length + 1) & 0xff, (2 * rest.length + 1) >> 8], e + 6) // 끝 표시 [a][a-1]
-  return new Uint8Array([...lead, ...body])
-}
-
-/** 헤더 + 잡음 + (슬라이드 사이 잡음) 형태의 가짜 파일 */
-export function buildGcg(slides: string[], noise = 64): Uint8Array {
-  const parts: Uint8Array[] = [new TextEncoder().encode(GCG_MAGIC), new Uint8Array(noise).fill(0x41)]
-  for (const s of slides) {
-    parts.push(encodeSlide('\n' + s + '\n'))
-    parts.push(new Uint8Array(noise).map((_, k) => (k * 37) & 0xff)) // RGB565 흉내
-  }
-  const total = parts.reduce((a, p) => a + p.length, 0)
-  const buf = new Uint8Array(total)
+const cc = (ch: string) => (ch === '\n' ? 0x0d : ch.charCodeAt(0))
+const concat = (ps: Uint8Array[]) => {
+  const b = new Uint8Array(ps.reduce((a, p) => a + p.length, 0))
   let o = 0
-  for (const p of parts) { buf.set(p, o); o += p.length }
-  return buf
+  for (const p of ps) { b.set(p, o); o += p.length }
+  return b
+}
+const rec = (c: number, a: number, b: number) =>
+  new Uint8Array([c & 0xff, c >> 8, a & 0xff, a >> 8, 0, 0, b & 0xff, b >> 8, 0, 0])
+
+/** 예전 규칙의 레코드 [코드][0][1] 연달아(머리 없음 — 안전망·legacy 확인용) */
+export function encodeSlide(text: string): Uint8Array {
+  return concat([...text].map((ch) => rec(cc(ch), 0, 1)))
+}
+
+export interface BoxOpts {
+  /** 글자마다 서식 번호 a(같은 번호는 같은 서식). 없으면 전부 0 = 보통 장 */
+  styles?: number[]
+  /** 글자마다 b(없으면 a=0 → 1, 아니면 a+1) */
+  bs?: number[]
+  /** 서식 묶음 길이(글자 단위 뒤에 붙는 바이트 수) */
+  styleLen?: number
+  /** 머리 앞 표식(FF FF FF) 넣기 — 실제 파일은 늘 있음 */
+  mark?: boolean
+}
+
+/**
+ * 실제 GenCG 글 상자(shared/gcg/parse.ts 설명): [표식 48B — 첫 3바이트 FF][u32 N][글자 단위 × (N-1)][끝 단위].
+ * 글자 단위 = [코드][a][b] + (그 서식이 처음 나오면) 서식 묶음.
+ */
+export function encodeBox(text: string, o: BoxOpts = {}): Uint8Array {
+  const chars = [...text]
+  const styles = o.styles ?? chars.map(() => 0)
+  const styleLen = o.styleLen ?? 101
+  const seen = new Set<number>()
+  const parts: Uint8Array[] = []
+  const mark = new Uint8Array(48)
+  if (o.mark ?? true) mark.set([0xff, 0xff, 0xff], 0)
+  parts.push(mark)
+  const n = chars.length + 1
+  parts.push(new Uint8Array([n & 0xff, n >> 8, 0, 0]))
+  chars.forEach((ch, k) => {
+    const a = styles[k]!
+    const b = o.bs?.[k] ?? (a === 0 ? 1 : a + 1)
+    parts.push(rec(cc(ch), a, b))
+    if (!seen.has(a)) { seen.add(a); parts.push(new Uint8Array(styleLen).map((_, i) => ((i * 13 + a) & 0x3f) | 0x40)) }
+  })
+  parts.push(rec(0, 2, 1)) // 끝 단위(코드 0 — 읽지 않음)
+  return concat(parts)
+}
+
+/** 글자마다 서식이 다른 상자: a = 2, 4, 6 … */
+export const encodePerChar = (text: string, styleLen = 101) =>
+  encodeBox(text, { styles: [...text].map((_, k) => 2 * k + 2), styleLen })
+
+/** 화면 사이 미리보기 그림 흉내(실제 약 22KB — PAGE_GAP 보다 길게) */
+export const thumb = (seed = 0, n = PAGE_GAP + 400) => new Uint8Array(n).map((_, k) => (k * 37 + seed) & 0xff)
+
+/** 헤더 + 화면마다 [글 상자 + 미리보기] 형태의 가짜 파일 */
+export function buildGcg(slides: string[]): Uint8Array {
+  const parts: Uint8Array[] = [new TextEncoder().encode(GCG_MAGIC), new Uint8Array(64).fill(0x41)]
+  slides.forEach((s, k) => { parts.push(encodeBox('\n' + s + '\n')); parts.push(thumb(k)) })
+  return concat(parts)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -33,7 +33,7 @@ npx supabase@2 projects api-keys --project-ref bgfkodbfgjhsauwqhviq -o json | no
 ```
 shared/            브라우저·Node 공용 순수 TS
   types.ts         Song, SetlistItem, OutputStyle, LiveState, isNewer/nextVersion
-  gcg/parse.ts     .gcg 파서 (doc/gcg_parse.py 기준, 1069곡 해시 일치 검증됨). 2026-12-13 보완(실제 파일 2개 구조로 확인 — 한 장 = 첫 글자 레코드 + 서식 묶음 + 몸통): ① 첫 글자를 늘 버려 "줄 앞 한 글자 잘림" ② 글자마다 서식이 붙은 몸통을 통째로 건너뛰어 "장이 빠짐" ③ 2글자 이하 장 — 예전 파서·파이썬 둘 다. 규칙은 parse.ts 머리 주석. 조용히 버리지 않게 다 읽은 뒤 장에 못 들어간 한글 글자 레코드(`orphans`)·둘째 글 층의 글(`notes`, 괄호 메모로 보임 — 가사엔 안 넣음)을 세어 import 요약에 "⚠ 확인 필요"·"메모 층" 곡 이름으로 보여 줌. 새 모양이 나오면 그 파일로 보완. 보완 반영은 `npm run import -- <폴더> --only-fixed`(손으로 고친 DB 곡은 안 덮음) — 그냥 import 는 전부 덮음
+  gcg/parse.ts     .gcg 파서 — **글 상자 모델**(2026-12-13 다시 짬, 1069곡 실제 구조로 확인 — 규칙은 parse.ts 머리 주석): 한 상자 = [표식 FF FF FF(48B 앞)][u32 글자 수 N][글자 단위 N-1 — 10B 레코드 + 새 서식이면 서식 묶음]. 글자 수로 검증하므로 추측 없음. **한 화면 = 한 장**(상자 사이 < `PAGE_GAP` 2KB 면 같은 화면 → 줄바꿈으로 이어 한 장, 사용자 결정 — 화면 사이는 미리보기 그림 약 22KB). 장 끝 공백으로 오른쪽에 민 줄(출처·작사 메모)은 가사에서 뺌(`notes`). 예전 파서(`legacy`, doc/gcg_parse.py)는 첫 글자·글자마다 서식 장·장 안 서식 변경·짧은 장을 놓쳤음 — import 가 DB 대조용으로만 씀. `orphans`(상자 밖 한글 글자 레코드) = 0 이 정상(1069곡 모두 0), 0 이 아니면 import 요약 "⚠ 확인 필요" → 그 파일로 보완. 반영은 `npm run import -- <폴더> --only-fixed`(앱에서 고친 곡은 안 덮음)
   slidesText.ts    편집기 텍스트 ↔ 슬라이드(빈 줄 = 구분)
   songCompare.ts   곡 중복 판정(가사 === / 제목 ===, 보이지 않는 차이만 통일)
   outputStyle.ts   normalizeStyle(출력 설정 정규화·예전 값 이전 — 상태·저장된 설정·가져온 파일 공용)
