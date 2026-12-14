@@ -8,6 +8,7 @@
  */
 import type { SetlistItem } from './types'
 import { isMediaItem } from './media'
+import { isVideoItem, withoutVideo } from './video'
 import { withoutEnd } from './endSlide'
 
 export const HISTORY_MAX = 100
@@ -54,7 +55,7 @@ export const itemFingerprint = (it: Pick<SetlistItem, 'title' | 'slides'>): stri
  * "지금 선곡이 연결된 기록과 같은가(저장했나)" 판단에 쓴다.
  */
 export function recordFingerprint(local: boolean, setlist: readonly SetlistItem[]): string {
-  return historyFingerprint(local ? setlist : stripMedia(setlist).setlist)
+  return historyFingerprint(local ? withoutVideo(setlist) : stripMedia(setlist).setlist) // 영상은 일회성 — 기록에 안 남김
 }
 
 /**
@@ -67,6 +68,7 @@ export interface HistoryLink { id: string; title: string; savedAt: string; fp: s
 export function isUnsaved(local: boolean, setlist: readonly SetlistItem[], link: HistoryLink | null): boolean {
   if (!setlist.length) return false
   if (!local && !stripMedia(setlist).setlist.length) return false // 그림뿐이면 서버 기록엔 남길 게 없음
+  if (local && !withoutVideo(setlist).length) return false // 영상뿐이면 남길 게 없음
   return !link || link.fp !== recordFingerprint(local, setlist)
 }
 
@@ -77,7 +79,7 @@ export function overwritesPast(link: HistoryLink, now = new Date()): boolean {
 
 /** 서버에 올릴 선곡: 그림 묶음은 빼고 개수만 */
 export function stripMedia(setlist: readonly SetlistItem[]): { setlist: SetlistItem[]; skippedMedia: number } {
-  const kept = setlist.filter((it) => !isMediaItem(it))
+  const kept = setlist.filter((it) => !isMediaItem(it) && !isVideoItem(it)) // 영상(로컬 전용·일회성)도 뺌
   return { setlist: kept.map((it) => ({ ...it, slides: [...it.slides] })), skippedMedia: setlist.length - kept.length }
 }
 

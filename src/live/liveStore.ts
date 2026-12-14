@@ -8,6 +8,7 @@
  *  - remote : 폰 리모컨. 상태는 서버가 준 것을 비추기만 하고(commit 불가),
  *             actions 는 명령(Command)으로 바뀌어 서버(remote_command)로 간다. 곡/선곡/스타일 변경 권한 없음.
  */
+import { videos, videoStatus, applyVideoCmd, type VideoCmd } from '@/media/video'
 import { reactive, ref, computed, readonly } from 'vue'
 import { emptyLiveState, nextVersion, type LiveState, type OutputStyle, type SetlistItem } from '@shared/types'
 import { BroadcastChannelTransport } from '@/sync/BroadcastChannelTransport'
@@ -61,6 +62,9 @@ export function openHost(code: string, hooks: { publish: (s: LiveState) => void;
     (m) => {
       if (m.type === 'request-state') hub?.send({ type: 'state', state: snapshot() })
       if (m.type === 'output-alive') { outputSeenAt.value = Date.now(); outputBuild.value = m.build ?? '?' }
+      // 영상 장(같은 PC 출력 창과만): 파일 다시 달라 → 이 창 메모리에 있으면 보냄 / 재생 상태 받기
+      if (m.type === 'video-need') { const v = videos.get(m.id); if (v) hub?.send({ type: 'video-file', id: m.id, name: v.name, blob: v.blob }) }
+      if (m.type === 'video-status') videoStatus.value = { ...m, at: Date.now() }
     },
   )
   hub.mark(state)
@@ -151,6 +155,18 @@ export function sendStylePreview(style: OutputStyle | null, until?: number) {
   previewActive = style !== null
   hub.send(m)
   previewHook?.(m)
+}
+
+/** 영상 파일을 같은 PC 출력 창에 넘기기(넣을 때 — 출력 창이 나중에 열리면 video-need 로 다시 받음) */
+export function shareVideo(id: string) {
+  const v = videos.get(id)
+  if (v && role.value === 'host') hub?.send({ type: 'video-file', id, name: v.name, blob: v.blob })
+}
+/** 영상 재생 조작 — 출력 창(소리 내는 재생)과 이 창 모니터(소리 없는 따라 하기) 모두 */
+export function videoCommand(id: string, cmd: VideoCmd) {
+  if (role.value !== 'host') return
+  hub?.send({ type: 'video-cmd', id, cmd })
+  applyVideoCmd(id, cmd)
 }
 
 // ── 송출 ────────────────────────────────────────────

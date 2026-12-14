@@ -28,6 +28,15 @@ export type SyncMessage =
   | { type: 'media-ready' }
   /** 메인이 비밀번호를 바꿈 — 받은 기기는 서버에 권한을 다시 확인(내용은 믿지 않고 계기로만. channel/sync.ts sendRecheck) */
   | { type: 'recheck' }
+  /**
+   * 영상 장(로컬 송출 전용·일회성, src/media/video.ts) — 같은 PC 창끼리만(BroadcastChannel). 서버로 보내지 않는다.
+   * video-file: 컨트롤러 → 출력 창, 파일 자체(Blob). video-need: 출력 창 → 컨트롤러, 그 영상 파일을 (다시) 보내 달라.
+   * video-cmd: 컨트롤러 → 출력 창, 재생 조작. video-status: 출력 창 → 컨트롤러, 재생 상태(0.5초마다·바뀔 때).
+   */
+  | { type: 'video-file'; id: string; name: string; blob: Blob }
+  | { type: 'video-need'; id: string }
+  | { type: 'video-cmd'; id: string; cmd: 'play' | 'pause' | 'restart' }
+  | { type: 'video-status'; id: string; playing: boolean; t: number; dur: number; ended: boolean; blocked: boolean }
 
 /**
  * 동기화 경로 추상화.

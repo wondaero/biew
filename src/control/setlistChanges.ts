@@ -11,6 +11,7 @@ import { ref } from 'vue'
 import type { SetlistItem } from '@shared/types'
 import { itemFingerprint } from '@shared/history'
 import { isMediaItem } from '@shared/media'
+import { isVideoItem } from '@shared/video'
 import { withoutEnd } from '@shared/endSlide'
 import { isFileSongId } from '@shared/txtImport'
 import { useLive } from '@/live/liveStore'
@@ -24,13 +25,13 @@ const lib = useLibrary()
 export function isChanged(it: SetlistItem): boolean {
   // base 없는 예전 항목은 판단하지 않는다 — 곡 목록 원본과 비교하면 원본이 나중에 바뀐 것(다운로드 등)까지 '변경됨'으로 잘못 보임.
   // 그런 항목도 오늘 처음 고치는 순간 base 가 잡힌다(liveStore 의 장 바꾸기들)
-  if (isMediaItem(it) || !it.base) return false
+  if (isMediaItem(it) || isVideoItem(it) || !it.base) return false
   return itemFingerprint(it) !== it.base
 }
 
 /** 곡 목록의 원본이 선곡에 넣은 뒤 바뀌었는지(↻ 최신). base 가 있으면 base 와, 없으면 지금 슬라이드와 비교 */
 export function libraryNewer(it: SetlistItem): boolean {
-  if (isMediaItem(it)) return false
+  if (isMediaItem(it) || isVideoItem(it)) return false
   const song = lib.byId.value.get(it.songId)
   if (!song) return false
   return itemFingerprint(song) !== (it.base ?? itemFingerprint(it))

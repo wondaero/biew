@@ -32,6 +32,9 @@ import ChannelPopover from './panels/ChannelPopover.vue'
 import SwitchToInternet from './SwitchToInternet.vue'
 import MediaImport from './MediaImport.vue'
 import TxtImport from './TxtImport.vue'
+import VideoImport from './VideoImport.vue'
+import { dropVideosExcept } from '@/media/video'
+import { referencedVideos } from '@shared/video'
 import { cleanupMedia, prefetchMedia, mediaFetch, mediaTick } from '@/media/media'
 import { mediaUpload } from '@/channel/mediaSync'
 import { isMediaSlide } from '@shared/media'
@@ -45,6 +48,8 @@ const isHost = computed(() => live.role.value === 'host')
 const code = computed(() => live.channelCode.value ?? '')
 /** 오프라인 모드(/local): 채널이 없으니 📡·번호 표시 없음 */
 const isLocalMode = computed(() => code.value === LOCAL_CODE)
+// 영상(메모리에만 있음): 선곡·FREEZE 가 더는 가리키지 않으면 메모리 해제
+watch(() => [...referencedVideos(live.state)].join('|'), () => dropVideosExcept(referencedVideos(live.state)))
 /** 인터넷 송출 호스트의 서버 연결 문제 — PC 송출(출력 창)은 어느 경우에도 계속된다 */
 const netWarn = computed(() => {
   if (!isHost.value || isLocalMode.value) return null
@@ -287,14 +292,16 @@ onBeforeUnmount(() => {
           <button title="새 곡 등록(오프라인이면 PC 에 저장)" @click="openSearch(true)">+ 새 곡</button>
         </div>
         <div class="side-actions desk-only"><MediaImport label="🖼 PDF·그림 추가" /><TxtImport label="📄 txt 가져오기" /></div>
+        <div v-if="isLocalMode" class="side-actions desk-only"><VideoImport label="🎬 영상 추가 (이번만)" /></div>
         <p v-if="!narrow && !lib.count.value" class="side-hint">저장된 곡이 없습니다 — <b>곡 목록</b>에서 로그인해 곡을 받으세요.</p>
         <div class="set-wrap" :class="{ open: sheet === 'set' }">
-          <div class="sheet-head">
+          <div class="sheet-head" :class="{ many: isLocalMode }">
             <b>선곡</b>
             <span class="spacer" />
             <button @click="openSearch()">🔍 <span class="sh-word">곡 </span>추가</button>
             <MediaImport label="🖼 그림" />
             <TxtImport label="📄 txt" />
+            <VideoImport v-if="isLocalMode" label="🎬 영상" />
             <button aria-label="닫기" @click="sheet = null">✕</button>
           </div>
           <OnAirStrip class="sheet-strip" />
@@ -384,7 +391,7 @@ onBeforeUnmount(() => {
 .side { grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-right: 1px solid var(--line); background: var(--panel); overflow: hidden; }
 .side-actions { display: flex; gap: 6px; }
 .side-actions button { padding: 8px 10px; }
-.side-actions .find, .side-actions :deep(.mi-open), .side-actions :deep(.ti-open) { flex: 1; }
+.side-actions .find, .side-actions :deep(.mi-open), .side-actions :deep(.ti-open), .side-actions :deep(.vi-open) { flex: 1; }
 kbd { margin-left: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; }
 /* 서버에 올릴 곡 수(곡 검색 팝업 안에 올리기 버튼이 있음) */
 .badge.down { background: rgba(79, 140, 255, .25); color: #dbe7ff; }
@@ -481,10 +488,13 @@ kbd { margin-left: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; colo
   .sheet-head b { font-size: 15px; }
   .sheet-head .spacer { display: block; flex: 1; }
   .sheet-head b { white-space: nowrap; }
-  @media (max-width: 320px) { .sh-word, .sheet-head :deep(.mi-word), .sheet-head :deep(.ti-word) { display: none; } }
-  .sheet-head button, .sheet-head :deep(.mi-open), .sheet-head :deep(.ti-open) { padding: 8px 14px; margin-bottom: 0; white-space: nowrap; }
-  @media (max-width: 400px) { .sheet-head { gap: 4px; } .sheet-head button, .sheet-head :deep(.mi-open), .sheet-head :deep(.ti-open) { padding: 8px 8px; } .sheet-head button[aria-label="닫기"] { padding: 6px 4px; } }
+  @media (max-width: 320px) { .sh-word, .sheet-head :deep(.mi-word), .sheet-head :deep(.ti-word), .sheet-head :deep(.vi-word) { display: none; } }
+  .sheet-head button, .sheet-head :deep(.mi-open), .sheet-head :deep(.ti-open), .sheet-head :deep(.vi-open) { padding: 8px 14px; margin-bottom: 0; white-space: nowrap; }
+  @media (max-width: 400px) { .sheet-head { gap: 4px; } .sheet-head button, .sheet-head :deep(.mi-open), .sheet-head :deep(.ti-open), .sheet-head :deep(.vi-open) { padding: 8px 8px; } .sheet-head button[aria-label="닫기"] { padding: 6px 4px; } }
   /* ✕ 는 다른 전체 화면 팝업과 같은 평평한 글자 버튼 */
+  /* 로컬 송출은 [🎬 영상]까지 버튼이 하나 더 — 400px 이하면 그림·txt·영상은 아이콘만, 320px 이하면 여백도 줄임(✕ 가 밀려나지 않게) */
+  @media (max-width: 400px) { .sheet-head.many :deep(.mi-word), .sheet-head.many :deep(.ti-word), .sheet-head.many :deep(.vi-word) { display: none; } }
+  @media (max-width: 320px) { .sheet-head.many { gap: 3px; } .sheet-head.many button, .sheet-head.many :deep(.mi-open), .sheet-head.many :deep(.ti-open), .sheet-head.many :deep(.vi-open) { padding: 8px 6px; } }
   .sheet-head button[aria-label="닫기"] { border: none; background: none; box-shadow: none; color: var(--muted); font-size: 18px; padding: 6px 10px; }
   /* 시트 머리에 제목이 있으므로 설정 패널 안 제목은 숨김(적용 안 된 변경은 미리보기가 알려 줌) */
   .style-sheet :deep(.style > h2) { display: none; }

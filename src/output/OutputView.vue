@@ -5,7 +5,7 @@
  * 채널 갈아타기: 로컬 송출에서 인터넷 송출로 전환하면 컨트롤러가 'switch-channel' 을 보낸다 →
  *   화면은 그대로 둔 채(다시 그리지 않음) 새 채널의 BroadcastChannel 로 연결만 바꾼다(프로젝터 깜빡임 없음).
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import type { LiveState } from '@shared/types'
 import { BroadcastChannelTransport } from '@/sync/BroadcastChannelTransport'
@@ -19,6 +19,8 @@ import { useStylePreview } from '@/live/stylePreview'
 import { onStage } from '@/lib/stage'
 
 import { setMediaSource } from '@/media/media'
+import { putVideo, applyVideoCmd, dropVideosExcept, isOutputWindow, outputLink, outputGesture } from '@/media/video'
+import { referencedVideos } from '@shared/video'
 
 // 채널별 출력: 같은 PC 의 해당 채널 컨트롤러와만 BroadcastChannel 로 연결된다(네트워크 불필요 → 인터넷이 끊겨도 동작)
 let code = String(useRoute().params.code ?? '').toUpperCase()
@@ -28,6 +30,8 @@ const BUILD = __APP_BUILD__.commit
 const state = ref<LiveState | null>(loadLive(code))
 // 송출 화면 표시(그림 자리 안내 문구·새 버전 알림 등을 그리지 않게) — 첫 그림부터 적용되도록 setup 에서
 onStage.value = true
+// 영상 장(로컬 송출 전용·일회성): 이 창이 소리를 내는 재생을 맡고, 파일·명령은 컨트롤러에서 BroadcastChannel 로 받는다(src/media/video.ts)
+isOutputWindow.value = true
 // 출력 설정 '바로 적용' 중인 임시 설정(저장 전) — 있으면 이걸로 그린다(src/live/styleDraft.ts)
 const preview = useStylePreview(() => state.value?.version)
 let hub = connect(code)
@@ -44,6 +48,8 @@ if (state.value) hub.mark(state.value)
 function connect(c: string): SyncHub {
   return new SyncHub([new BroadcastChannelTransport(`biew-live:${c}`)], (s) => { state.value = s; preview.onState(s) }, (m) => {
     if (m.type === 'switch-channel' && m.code !== code) switchTo(m.code)
+    else if (m.type === 'video-file') putVideo(m.id, m.blob, m.name)
+    else if (m.type === 'video-cmd') applyVideoCmd(m.id, m.cmd)
     else preview.onMessage(m)
   })
 }
@@ -66,6 +72,11 @@ const layerKey = computed(() => (air.value ? `${air.value.itemIndex}:${air.value
 
 useWakeLock()
 
+// 영상: 상태 보고·파일 요청은 지금 연결된 채널로. 선곡에서 빠진 영상은 메모리 해제
+outputLink.report = (v) => hub.send({ type: 'video-status', ...v })
+outputLink.need = (id) => hub.send({ type: 'video-need', id })
+watch(() => (state.value ? [...referencedVideos(state.value)].join('|') : ''), () => { if (state.value) dropVideosExcept(referencedVideos(state.value)) })
+
 // 창이 가려지면 브라우저가 애니메이션 프레임을 멈춰 페이드가 끝나지 않을 수 있음 → 숨김 상태에선 컷
 const visible = ref(document.visibilityState === 'visible')
 const onVisibility = () => { visible.value = document.visibilityState === 'visible' }
@@ -75,6 +86,7 @@ document.addEventListener('visibilitychange', onVisibility)
 const isFullscreen = ref(!!document.fullscreenElement)
 const hintVisible = ref(true)
 function goFullscreen() {
+  outputGesture.value++ // 영상 소리가 막혀 있었으면 이 클릭으로 켬(브라우저는 이 창을 눌러야 소리 재생 허락)
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {})
 }
 const onFs = () => { isFullscreen.value = !!document.fullscreenElement; if (isFullscreen.value) hintVisible.value = false }
@@ -96,6 +108,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   clearInterval(alive); clearTimeout(hintTimer)
   document.documentElement.classList.remove('is-output')
+  outputLink.report = null; outputLink.need = null
   hub.close()
 })
 </script>
@@ -109,6 +122,7 @@ onBeforeUnmount(() => {
       :style-cfg="preview.style.value ?? state.style"
       :layer-key="layerKey"
       :animate="visible"
+      video-live
     />
     <div v-if="hintVisible && !isFullscreen" class="hint">클릭하면 전체화면 (또는 F11)</div>
   </main>

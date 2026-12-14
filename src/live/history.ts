@@ -8,6 +8,7 @@
  *    지난 날짜 기록에 [저장]하면 확인. **자동 기록은 없앰**(시점을 알 수 없어 준비만 한 선곡이 엉뚱한 날짜로 남음) —
  *    대신 선곡을 비우거나 바꿀 때 저장 안 됐으면 확인창에 알린다(isUnsaved).
  */
+import { withoutVideo } from '@shared/video'
 import { ref } from 'vue'
 import type { SetlistItem } from '@shared/types'
 import {
@@ -58,7 +59,8 @@ export async function saveAsHistory(code: string, title: string, setlist: readon
   const name = title.trim().slice(0, HISTORY_TITLE_MAX) || historyTitleFor(code)
   try {
     if (isLocal(code)) {
-      const items = plain(setlist)
+      const items = withoutVideo(plain(setlist)) // 영상은 일회성 — 기록에 안 남김
+      if (!items.length) return 'empty'
       const fingerprint = recordFingerprint(true, items)
       const id = uid()
       await db.putHistory({ id, scope: LOCAL_CODE, title: name, savedAt, setlist: items, skippedMedia: 0, fingerprint, pending: false })
@@ -95,7 +97,7 @@ export async function overwriteHistory(code: string, setlist: readonly SetlistIt
   try {
     const local = isLocal(code)
     const fingerprint = recordFingerprint(local, setlist)
-    const { setlist: items, skippedMedia } = local ? { setlist: plain(setlist), skippedMedia: 0 } : stripMedia(plain(setlist))
+    const { setlist: items, skippedMedia } = local ? { setlist: withoutVideo(plain(setlist)), skippedMedia: 0 } : stripMedia(plain(setlist))
     if (!items.length) return 'empty'
     // 로컬 기록 또는 아직 서버에 못 올린 채널 기록(이 PC 에 있음)
     const mine = await db.getHistory(link.id)

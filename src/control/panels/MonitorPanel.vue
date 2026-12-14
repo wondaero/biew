@@ -4,6 +4,7 @@ import { useLive } from '@/live/liveStore'
 import { onAir, textAt } from '@/live/nav'
 import { posLabel } from '@shared/endSlide'
 import SlideRender from '@/components/SlideRender.vue'
+import VideoControls from '../VideoControls.vue'
 import { useStyleDraft } from '@/live/styleDraft'
 
 const live = useLive()
@@ -28,7 +29,8 @@ const label = (c: { itemIndex: number; slideIndex: number } | null) =>
         <em v-if="air.frozen" class="frz">FREEZE</em>
         <em v-if="air.blank">BLANK</em>
       </div>
-      <div class="screen jump" title="누르면 목록에서 송출 중인 장으로" @click="emit('jump')"><SlideRender :text="pgmText" :blank="air.blank" :style-cfg="airStyle" :layer-key="`${air.itemIndex}:${air.slideIndex}`" /></div>
+      <div class="screen jump" title="누르면 목록에서 송출 중인 장으로" @click="emit('jump')"><SlideRender :text="pgmText" :blank="air.blank" :style-cfg="airStyle" :layer-key="`${air.itemIndex}:${air.slideIndex}`" video-live /></div>
+      <VideoControls v-if="live.role.value === 'host'" />
     </div>
     <!-- 즉시 모드에선 PGM 하나만. PVW 모드에서만 'TAKE 하면 나갈 화면' 표시 -->
     <div v-if="live.pvwMode.value" class="mon">

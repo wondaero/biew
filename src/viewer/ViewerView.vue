@@ -20,6 +20,7 @@ import { posLabel, isEndSlide } from '@shared/endSlide'
 import { useStylePreview } from '@/live/stylePreview'
 import SlideRender from '@/components/SlideRender.vue'
 import { isMediaSlide, mediaIdOf } from '@shared/media'
+import { isVideoSlide } from '@shared/video'
 import MediaImage from '@/components/MediaImage.vue'
 import { setMediaSource, bumpMedia, prefetchMedia, mediaFetch, mediaTick } from '@/media/media'
 import { useWakeLock } from '@/output/useWakeLock'
@@ -231,7 +232,7 @@ onBeforeUnmount(() => {
         v-if="!isEndSlide(s)"
         class="slide"
         :class="{ cur: j === air?.slideIndex, past: j < (air?.slideIndex ?? 0) }"
-      ><span v-if="isMediaSlide(s)" class="pic"><MediaImage :id="mediaIdOf(s)" compact /></span><template v-else>{{ s }}</template></p>
+      ><span v-if="isMediaSlide(s)" class="pic"><MediaImage :id="mediaIdOf(s)" compact /></span><template v-else-if="isVideoSlide(s)">🎬 영상</template><template v-else>{{ s }}</template></p>
       </template>
       <p v-if="!item" class="msg">대기 중</p>
       <footer v-if="nextItem" class="next">다음 곡 · {{ nextItem.title }}</footer>

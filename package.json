@@ -30,6 +30,7 @@
     "e2e:cards": "node scripts/e2e/cards.e2e.mjs",
     "e2e:slideedit": "node scripts/e2e/slideedit.e2e.mjs",
     "e2e:txtimport": "node scripts/e2e/txtimport.e2e.mjs",
+    "e2e:video": "node scripts/e2e/video.e2e.mjs",
     "perf": "node scripts/e2e/perf.mjs",
     "e2e:ui": "node scripts/e2e/ui.e2e.mjs",
     "e2e:sync": "node scripts/e2e/sync.e2e.mjs",

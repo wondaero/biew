@@ -13,6 +13,8 @@ import { VueDraggable } from 'vue-draggable-plus'
 import { useBackClose, backSettled } from '@/lib/backClose'
 import SongEditor from '../SongEditor.vue'
 import { isMediaItem } from '@shared/media'
+import { isVideoSlide, isVideoItem, videoIdOf } from '@shared/video'
+import VideoThumb from '@/components/VideoThumb.vue'
 import type { SetlistItem, Song } from '@shared/types'
 
 const live = useLive()
@@ -263,7 +265,7 @@ defineExpose({ scrollToItem, scrollToLive })
             <span class="changed" title="오늘 선곡에서 바꾼 슬라이드(순서·가사)가 곡 원본에 저장되지 않음">변경됨</span>
             <button class="h-btn primary save-item" :disabled="savingKey === it.key" title="오늘 바꾼 슬라이드(순서·가사)를 이 기기의 곡 원본에 저장 — DB 에는 곡 목록의 ⬆ 업로드로" @click="saveItem(it)">원본에 저장</button>
           </template>
-          <button v-if="!isMediaItem(it) && !isUnregistered(it)" class="h-btn" title="곡 편집기 — 저장하면 곡 원본과 오늘 선곡이 함께 바뀜" @click="editSong(it)">곡 편집</button>
+          <button v-if="!isMediaItem(it) && !isVideoItem(it) && !isUnregistered(it)" class="h-btn" title="곡 편집기 — 저장하면 곡 원본과 오늘 선곡이 함께 바뀜" @click="editSong(it)">곡 편집</button>
           <button class="h-btn danger-line exclude" title="선곡에서 빼기(곡 목록의 곡은 그대로)" @click="exclude(it)">선곡 제외</button>
         </span>
       </h3>
@@ -297,12 +299,13 @@ defineExpose({ scrollToItem, scrollToLive })
           <template v-else><span class="idx">{{ c.j + 1 }}</span></template>
           <span v-if="isEndSlide(textOf(it, c.j))" />
           <span v-else-if="isMediaSlide(textOf(it, c.j))" class="thumb"><MediaImage :id="mediaIdOf(textOf(it, c.j))" compact /></span>
+          <span v-else-if="isVideoSlide(textOf(it, c.j))" class="thumb"><VideoThumb :id="videoIdOf(textOf(it, c.j))" /></span>
           <span v-else v-fit-lines="textOf(it, c.j)" class="txt">{{ textOf(it, c.j) }}</span>
         </button>
         <!-- ⋯ = 카드 밖 형제 버튼(카드 클릭 = 송출). 그림 장은 편집 없이 복사만(그림은 PowerPoint 에서 고쳐 다시 넣기) -->
         <button v-if="isHost && !isEndSlide(textOf(it, c.j))" class="more" :class="{ on: isMenu(it.key, c.j) }" title="더 보기 — 편집·추가·복사·삭제" aria-label="이 슬라이드 더 보기" aria-haspopup="menu" @click.stop="toggleMenu(it.key, c.j)">⋯</button>
         <div v-if="isMenu(it.key, c.j)" class="more-menu" role="menu" @click.stop>
-          <button v-if="!isMediaSlide(textOf(it, c.j))" role="menuitem" class="m-edit" @click="menuEdit">✎ 이 장 편집</button>
+          <button v-if="!isMediaSlide(textOf(it, c.j)) && !isVideoSlide(textOf(it, c.j))" role="menuitem" class="m-edit" @click="menuEdit">✎ 이 장 편집</button>
           <button role="menuitem" class="m-ins-before" @click="menuInsert('before')">＋ 앞에 추가 <small>새 장</small></button>
           <button role="menuitem" class="m-ins-after" @click="menuInsert('after')">＋ 뒤에 추가 <small>새 장</small></button>
           <button role="menuitem" class="m-copy" @click="menuCopy">⧉ 복사 <small>바로 뒤에</small></button>
