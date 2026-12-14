@@ -27,8 +27,8 @@ async function open(p, w, mobile) {
   await p.evaluate(async (s, song) => {
     localStorage.setItem('biew.live.v1:LOCAL', JSON.stringify(s))
     await new Promise((res, rej) => {
-      const r = indexedDB.open('biew', 3)
-      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('meta'); d.createObjectStore('pending', { keyPath: 'id' }); d.createObjectStore('media', { keyPath: 'id' }) }
+      const r = indexedDB.open('biew', 4) // 앱 저장소 버전과 같게(src/library/db.ts)
+      r.onupgradeneeded = (ev) => { const d = r.result; const o = ev.oldVersion; if (o < 1) { d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('meta') } if (o < 2) d.createObjectStore('pending', { keyPath: 'id' }); if (o < 3) d.createObjectStore('media', { keyPath: 'id' }); if (o < 4) d.createObjectStore('history', { keyPath: 'id' }).createIndex('scope', 'scope') }
       r.onsuccess = () => { const t = r.result.transaction('pending', 'readwrite'); t.objectStore('pending').put({ id: 'local-e2e', kind: 'new', title: 'Lorem A', slides: song, base: null, savedAt: new Date().toISOString() }); t.oncomplete = () => { r.result.close(); res() }; t.onerror = rej }
       r.onerror = rej
     })

@@ -100,7 +100,7 @@ supabase/migrations/  songs, channels(+ live_state·kick_remotes·public_channel
 - 값: `OutputStyle.topMargin`(cqh, 기본 5), `leftMargin`(cqw, 기본 5) — 기본값은 `shared/types.ts` 의 `DEFAULT_STYLE`.
 - 적용 위치: `src/components/FitText.vue` 의 `boxStyle`(top/left/bottom/right). 슬라이더 UI: `src/control/panels/StylePanel.vue`("위 여백"/"왼쪽 여백").
 - 기본값을 바꿔도 **이미 저장된 설정(localStorage `biew.live.v1`)이 우선**한다. 모든 기기에 새 기본값을 강제하려면 `src/live/persistence.ts` 의 `loadLive` 에 마이그레이션을 추가하거나, 사용자에게 "기본값으로" 버튼을 안내한다.
-- 글자 자동 축소 최소 배율 `MIN_SCALE = 0.2`(FitText.vue) — 최대 10줄까지 한 화면에 들어가도록. 슬라이드 카드도 같은 규칙(`v-fit-lines`, src/components/fitLines.ts): 원래 줄바꿈 그대로 두고 긴 줄이 있으면 그 카드 글자만 줄임(최소 55%, 그래도 넘치면 아래를 흐리게 자르고 마우스 올리면 전체). 자간은 줄이지 않음. 폰 보기(/view) 가사 목록은 일부러 꺾는다(폰에서 읽기 좋게). E2E `e2e:cards`.
+- 글자 자동 축소 최소 배율 `MIN_SCALE = 0.2`(FitText.vue) — 최대 10줄까지 한 화면에 들어가도록. 슬라이드 카드도 같은 규칙(`v-fit-lines`, src/components/fitLines.ts — **모든 카드를 한 프레임에 모아 단계별로 쓰기→읽기**(2026-12-14 성능: 카드마다 재면 재기마다 화면 전체 배치 계산, 156장에서 컨트롤러 열 때 0.45초 멈춤 → 0.22초). 카드마다 따로 재는 코드로 되돌리지 말 것): 원래 줄바꿈 그대로 두고 긴 줄이 있으면 그 카드 글자만 줄임(최소 55%, 그래도 넘치면 아래를 흐리게 자르고 마우스 올리면 전체). 자간은 줄이지 않음. 폰 보기(/view) 가사 목록은 일부러 꺾는다(폰에서 읽기 좋게). E2E `e2e:cards`.
 - **송출 글꼴 Pretendard 는 앱에 포함**(`src/style.css` `@font-face`, `font-display: block`, PWA precache — `vite.config.ts` 의 woff2·`maximumFileSizeToCacheInBytes` 를 지우지 말 것 — 기본 2MiB 한도에 걸리면 조용히 빠져 오프라인에서 다른 글꼴로 나온다). FitText 는 글꼴 로드(`loadingdone`) 후 다시 맞춘다.
 - `position`: `'top'`(기본) / `'center'`(세로 중앙). 예전 저장값 `'bottom'` 은 `'top'` 으로 이전된다.
 - 같은 렌더러(`SlideRender`/`FitText`)를 출력·컨트롤러 모니터·카드 미리보기·폰 뷰어가 공유하므로 한 곳 수정이 전부에 반영된다.
@@ -133,6 +133,9 @@ supabase/migrations/  songs, channels(+ live_state·kick_remotes·public_channel
 - **pull 뒤에는 `npm install`** — 새 의존성(예: 송출 글꼴 `pretendard`)이 없으면 빌드가 에러 없이 글꼴을 빼먹는다(겪음 — 오프라인 E2E 글꼴 확인 실패). 운영(Vercel)은 매번 새로 설치하므로 영향 없음.
 - **Vue scoped 스타일은 자식 컴포넌트의 최상위 요소에도 걸린다.** 부모에 `.backdrop { display:none }` 같은 범용 이름을 두면 같은 이름의 자식 대화창이 통째로 숨는다(겪음 — 인터넷 송출 전환 창). 부모 쪽은 접두사(`sheet-`)를 붙일 것.
 - **지연 측정은 바뀐 순간을 그 페이지 안에서 기록**(MutationObserver) — 바깥에서 주기적으로 확인하면 확인 간격만큼 오차(겪음: 실제 0.2초가 0.52초로). 리모컨→PC 지연은 `node scripts/e2e/latency-browser.mjs 30`. 호스트 PC 는 알림을 받으면 타이머 없이 바로 서버를 읽는다(`fetchNow`).
+- **성능 측정 `npm run build && npm run perf [CPU배수]`**(scripts/e2e/perf.mjs — 배포용 빌드, Lorem 곡 1,100 + 선곡 12곡×12장, 기본 CPU 4배 느리게): 컨트롤러 열기·카드 클릭→출력 창·→ 키·곡 검색 반응·긴 작업·메모리. 2026-12-14 기준(4배): 출력 창 반영 중앙 11ms, → 키 31ms, 검색 30ms, 열 때 최대 멈춤 약 0.22초.
+- **E2E 가 IndexedDB 를 직접 열 땐 앱과 같은 버전(`src/library/db.ts`, 지금 4)으로** — 옛 버전(3)으로 열면 홈 화면이 연 v4 와 엇갈려 곡 불러오기가 멈춤(겪음 2026-12-14, `e2e:ui` 폰 단계). 앱 저장소 버전을 올리면 이 스크립트들도 같이.
+- 이 클라우드 환경의 헤드리스 Chrome 은 `(hover: hover)` 가 거짓 → `e2e:slideedit` 'PC ⋯ 평소 숨김' 1건은 여기서만 실패(실제 PC 는 정상).
 - 가려진(백그라운드) 탭은 브라우저가 타이머를 늦춘다 → 주기 확인(호스트 10초 주소 확인 등)이 늦어질 수 있음. E2E 에서 해당 탭을 `bringToFront()` 할 것.
 - 송출 배경은 `style.backdrop`(shared/backdrop.ts). 예전 `style.background` 는 normalizeLive 가 이전하고 지운다. ATEM 키잉은 검정·초록 단색만 가능.
 - 서비스 워커는 **배포용 빌드에서만** 동작(dev 서버는 꺼져 있음). 오프라인 확인은 `npm run build` 후 `vite preview` 로, 서버를 실제로 꺼서.

@@ -21,8 +21,9 @@ async function open(p, w, h, mobile) {
   await p.evaluate(async (s) => {
     localStorage.setItem('biew.live.v1:LOCAL', JSON.stringify(s))
     await new Promise((res, rej) => {
-      const r = indexedDB.open('biew', 3)
-      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('meta'); d.createObjectStore('pending', { keyPath: 'id' }); d.createObjectStore('media', { keyPath: 'id' }) }
+      // 앱 저장소 버전(src/library/db.ts)과 같게 — 옛 버전(3)으로 열면 홈 화면이 연 v4 와 엇갈려 곡 불러오기가 멈춤
+      const r = indexedDB.open('biew', 4)
+      r.onupgradeneeded = (ev) => { const d = r.result; const o = ev.oldVersion; if (o < 1) { d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('meta') } if (o < 2) d.createObjectStore('pending', { keyPath: 'id' }); if (o < 3) d.createObjectStore('media', { keyPath: 'id' }); if (o < 4) d.createObjectStore('history', { keyPath: 'id' }).createIndex('scope', 'scope') }
       r.onsuccess = () => { const t = r.result.transaction('songs', 'readwrite'); const now = new Date().toISOString(); ['Lorem alpha', 'Ipsum beta'].forEach((x, i) => t.objectStore('songs').put({ id: 'lib-' + i, title: x, slides: ['Lorem ipsum', 'Sed do'], source_file: null, updated_at: now, deleted_at: null })); t.oncomplete = () => { r.result.close(); res() }; t.onerror = rej }
       r.onerror = rej
     })
