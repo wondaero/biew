@@ -47,7 +47,7 @@ function cancel() {
 </script>
 
 <template>
-  <button class="mi-open" :aria-label="label" title="PDF 또는 그림(PNG·JPG)을 선곡에 추가 — PPT 는 PowerPoint 에서 PDF 로 저장해서" :disabled="!!job" @click="input?.click()">{{ label.split(' ')[0] }}<span class="mi-word"> {{ label.split(' ').slice(1).join(' ') }}</span></button>
+  <button class="mi-open" :aria-label="label" title="PDF 또는 그림(PNG·JPG)을 선곡에 추가 — PPT 는 PowerPoint 에서 PDF 로 저장해서" :disabled="!!job" @click="input?.click()">{{ label.split(' ')[0] }}<span class="mi-word">{{ ' ' + label.split(' ').slice(1).join(' ') }}</span></button>
   <input ref="input" class="mi-file" type="file" multiple accept=".pdf,application/pdf,image/*,.ppt,.pptx" @change="onPick" />
   <MediaImportProgress v-if="job" :name="job.name" :done="job.done" :total="job.total" @cancel="cancel" />
   <Teleport to="body">

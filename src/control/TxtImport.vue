@@ -44,7 +44,7 @@ async function onPick() {
 </script>
 
 <template>
-  <button class="ti-open" :aria-label="label" title="PC 의 txt 가사 파일(여러 개)을 선곡에 추가 — 빈 줄 = 장 나누기, 곡 이름 = 파일 이름, 파일 이름 순서" :disabled="busy" @click="input?.click()">{{ label.split(' ')[0] }}<span class="ti-word"> {{ label.split(' ').slice(1).join(' ') }}</span></button>
+  <button class="ti-open" :aria-label="label" title="PC 의 txt 가사 파일(여러 개)을 선곡에 추가 — 빈 줄 = 장 나누기, 곡 이름 = 파일 이름, 파일 이름 순서" :disabled="busy" @click="input?.click()">{{ label.split(' ')[0] }}<span class="ti-word">{{ ' ' + label.split(' ').slice(1).join(' ') }}</span></button>
   <input ref="input" class="ti-file" type="file" multiple accept=".txt,text/plain" @change="onPick" />
   <Teleport to="body">
     <p v-if="notice" class="ti-notice" :class="{ warn: notice.warn }" role="status">{{ notice.text }}</p>

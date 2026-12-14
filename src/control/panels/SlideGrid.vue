@@ -424,7 +424,7 @@ h3 small { color: var(--muted); font-weight: normal; font-size: 12px; white-spac
 }
 .se-notice.warn { background: #2e2614; border-color: var(--warn); color: #ffe7a8; }
 /* 곡 끝 빈 장 카드: 낮게·흐리게(가사 장과 구분) */
-.end-cell .card { aspect-ratio: auto; min-height: 44px; border-style: dashed; background: transparent; }
+.end-cell .card { border-style: dashed; background: transparent; }
 .end-cell .card.live { background: var(--live-bg); }
 .end-label { color: var(--muted); font-size: 12px; }
 .idx { position: absolute; top: 4px; left: 6px; font-size: 11px; color: var(--muted); }
