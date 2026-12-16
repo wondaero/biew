@@ -82,7 +82,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 .sd-backdrop { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: rgba(0, 0, 0, .6); }
 .sd {
-  width: min(1440px, calc(100vw - 48px)); height: min(1000px, calc(100vh - 48px)); /* 큰 화면에선 미리보기 두 개를 더 크게 */ display: flex; flex-direction: column;
+  width: min(1440px, calc(100vw - 48px)); height: min(1000px, calc(100vh - 48px)); height: min(1000px, calc(100dvh - 48px)); /* 큰 화면에선 미리보기 두 개를 더 크게 */ display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 16px 48px rgba(0, 0, 0, .6);
 }
 header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }

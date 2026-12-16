@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .6); display: grid; place-items: center; }
 .dialog {
-  width: calc(100vw - 32px); height: calc(100vh - 32px); display: flex; flex-direction: column;
+  width: calc(100vw - 32px); height: calc(100vh - 32px); height: calc(100dvh - 32px); display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
 }
 header, footer { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }

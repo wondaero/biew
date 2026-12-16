@@ -149,4 +149,5 @@ supabase/migrations/  songs, channels(+ live_state·kick_remotes·public_channel
 - supabase-js 최신은 Node 22+ 필요(Node 20 에서 WebSocket 오류).
 - `crypto.randomUUID` 는 http(LAN IP)에서 없음 → `src/lib/uid.ts` 의 `uid()` 사용.
 - Window Management API(두 번째 모니터 배치)는 Chrome/Edge 전용. 전체화면은 출력 창 안에서 클릭 1번 필요.
+- **화면 높이는 `100vh` 말고 `100dvh`**(옛 브라우저용으로 vh 줄을 먼저 두고 다음 줄에 dvh) — iPad·iPhone Safari 의 100vh 는 주소창·탭 줄이 숨었을 때 높이라, 보이는 화면보다 커서 팝업 아래 버튼이 잘림(겪음 2026-12-16 iPad 곡 목록 [닫기]).
 - Vercel SPA 새로고침 404 → `vercel.json` rewrite 로 해결됨.

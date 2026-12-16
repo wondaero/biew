@@ -343,6 +343,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .control {
   height: 100vh;
+  height: 100dvh; /* iPad·폰 Safari: 100vh 는 주소창이 숨은 높이라 아래가 잘림 */
   display: grid;
   /* minmax(0, …): 긴 제목/nowrap 텍스트가 열을 밀어내지 않도록 */
   /* 2단(사용자 결정 2026-11-18): 사이드바 320px(송출 화면 약 300px — 글자를 읽을 수 있는 크기) + 슬라이드 목록(나머지 전부) */
@@ -357,7 +358,7 @@ onBeforeUnmount(() => {
 .ch b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 26ch; }
 .ch code, .ch small { color: var(--muted); font-size: 12px; }
 /* 화면 배치(grid)를 흔들지 않게 위에 떠 있는 알림 줄 — 송출 모니터·송출 버튼(PC 위 줄, 폰 맨 아래)은 가리지 않는 자리 */
-.conflict { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 42; width: min(640px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; padding: 10px 12px; border: 1px solid #5a4a1e; border-radius: 8px; background: #2e2614; color: #ffe7a8; font-size: 13px; }
+.conflict { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 42; width: min(640px, calc(100vw - 24px)); max-height: 60vh; max-height: 60dvh; overflow: auto; padding: 10px 12px; border: 1px solid #5a4a1e; border-radius: 8px; background: #2e2614; color: #ffe7a8; font-size: 13px; }
 .conflict .cf-head { margin: 0 0 6px; }
 .conflict .cf-diffs { margin: 0 0 8px; padding-left: 18px; }
 .conflict .cf-diffs li { margin: 2px 0; overflow-wrap: anywhere; }
