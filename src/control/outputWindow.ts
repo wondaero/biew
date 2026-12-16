@@ -54,6 +54,12 @@ export async function openOutputWindow(code: string): Promise<OpenResult> {
   return { ok: true, placed, message: placedMsg(placed) }
 }
 
+/** 이 컨트롤러가 연 송출 창 참조로도 닫기(BroadcastChannel 요청과 함께 — 둘 중 되는 쪽) */
+export function closeOutputWindow() {
+  if (win && !win.closed) win.close()
+  win = null; winCode = null
+}
+
 /**
  * 리모컨 PC 의 송출 창(2026-11-30): 보기 화면(?out=1 — 권한이 없어지면 안내 없이 검은 화면)을 새 창으로.
  * 같은 PC 컨트롤러가 아니라 서버를 거치므로 인터넷이 끊기면 멈춘다.
@@ -66,4 +72,11 @@ export async function openStageWindow(code: string): Promise<OpenResult> {
   stageWin = window.open(url, 'biew-stage', features)
   if (!stageWin) return { ok: false, placed: false, message: BLOCKED }
   return { ok: true, placed, message: `${placedMsg(placed)} (인터넷을 거치므로 끊기면 멈춥니다)` }
+}
+
+/** 리모컨 PC 송출 창이 열려 있는지(이 컨트롤러가 연 창만 알 수 있음) */
+export function stageWindowOpen() { return !!stageWin && !stageWin.closed }
+export function closeStageWindow() {
+  if (stageWin && !stageWin.closed) stageWin.close()
+  stageWin = null
 }

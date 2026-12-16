@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useLive } from '@/live/liveStore'
+import { useLive, requestCloseOutput } from '@/live/liveStore'
 import { hostLink, hostRevoked, hostDeleted, hostRole, remoteLink, hostConflict, resolveConflict } from '@/channel/sync'
 import { forgetToken } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
-import { openOutputWindow, openStageWindow } from './outputWindow'
+import { openOutputWindow, openStageWindow, closeOutputWindow, closeStageWindow, stageWindowOpen } from './outputWindow'
 import { openGuide } from '@/lib/guide'
 import { isMobileOS } from '@/lib/device'
 import { useHotkeys } from './useHotkeys'
@@ -108,6 +108,28 @@ async function startOutput() {
   )) return
   const r = await openOutputWindow(code.value)
   say(r.message)
+}
+
+/**
+ * [송출 창 닫기](2026-12-16 사용자 요청 — 예배 끝나고 정리). 닫히면 빔에 그 모니터의 바탕화면이 그대로 나가므로
+ * 확인창을 거치고, 송출 버튼과 떨어진 위 줄 [송출 창 열기] 옆에만 둔다(단축키 없음).
+ * 컨트롤러가 연 창 참조 + BroadcastChannel 요청 둘 다(새로고침 뒤엔 참조가 없음). 직접 주소를 쳐서 연 창은 브라우저가 닫기를 막는다 → 살아 있음 신호가 계속 오면 안내.
+ */
+const CLOSE_WARN = '송출 창을 닫을까요?\n\n닫히면 빔·ATEM 에 그 모니터의 바탕화면(아이콘·작업표시줄)이 그대로 나갑니다.\n예배 중 화면만 비우려면 BLANK 를 쓰세요.'
+async function closeOutput() {
+  if (!confirm(CLOSE_WARN)) return
+  const asked = Date.now()
+  closeOutputWindow()
+  requestCloseOutput()
+  await new Promise((r) => setTimeout(r, 2600)) // 살아 있음 신호는 2초마다
+  if (live.outputSeenAt.value > asked) say('송출 창이 닫히지 않았습니다 — 직접 연 창은 브라우저가 막습니다. 송출 창을 클릭하고 Alt+F4(맥은 ⌘W)로 닫아 주세요.')
+  else { live.outputSeenAt.value = 0; say('송출 창을 닫았습니다.', 4000) }
+}
+const stageOpen = computed(() => (now.value, stageWindowOpen()))
+function closeStage() {
+  if (!confirm(CLOSE_WARN)) return
+  closeStageWindow()
+  now.value = Date.now()
 }
 
 const showHelp = ref(false)
@@ -226,12 +248,14 @@ onBeforeUnmount(() => {
       <template v-if="isHost">
         <span class="conn desk-only" :class="{ on: outputOn }" :title="outputOn ? '송출 창 연결됨' : '송출 창 없음'"><span class="conn-word">{{ outputOn ? '송출 창 연결됨' : '송출 창 없음' }}</span></span>
         <button class="primary desk-only open-out" title="빔·ATEM 으로 나갈 송출 창을 엽니다(이 PC 에서 직접 — 인터넷이 끊겨도 계속)" @click="startOutput">송출 창 열기</button>
+        <button v-if="outputOn" class="danger-line desk-only close-out" title="송출 창을 닫습니다(확인 후) — 빔에 바탕화면이 보이게 됩니다" @click="closeOutput"><span class="out-word">송출 </span>창 닫기</button>
         <button v-if="!isLocalMode" class="share" :class="link" title="채널 번호 · QR · 접속 관리" @click="showChannel = !showChannel">📡 채널</button>
         <button class="desk-only quiet" title="단축키" @click="showHelp = !showHelp">?</button>
       </template>
       <template v-else>
         <span class="conn" :class="{ on: link === 'live' }">{{ link === 'live' ? '연결됨' : link === 'connecting' ? '연결 중…' : '연결 안 됨' }}</span>
         <button class="desk-only open-out" title="이 PC 에 송출 창(보기 화면)을 엽니다 — 인터넷을 거치므로 끊기면 멈춤" @click="startStage">송출 창 열기</button>
+        <button v-if="stageOpen" class="danger-line desk-only close-out" title="송출 창을 닫습니다(확인 후)" @click="closeStage"><span class="out-word">송출 </span>창 닫기</button>
         <button title="이 기기 잊기" @click="leaveRemote">나가기</button>
       </template>
     </header>
@@ -375,9 +399,9 @@ onBeforeUnmount(() => {
 /* 위 버튼 줄: 글자는 꺾지 않고, PC 화면이 좁을수록 덜 중요한 글자부터 줄인다(1280px 에서 버튼 글자가 두 줄로 꺾였음) */
 .top button, .mode, .conn { white-space: nowrap; }
 @media (max-width: 1440px) {
-  .ch small, .wide-word { display: none; }
+  .ch small, .wide-word, .out-word { display: none; }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1300px) {
   .conn-word { display: none; }
 }
 /* 769~1023px(세로 태블릿 등): 한 줄에 안 들어가면 두 줄로(잘리지 않게). 이 구간은 3단 배치 자체가 좁다 — 별도 과제 */

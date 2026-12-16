@@ -147,6 +147,11 @@ function commit(mutate: (s: LiveState) => void) {
  * 출력 설정 '바로 적용' 임시 설정 보내기(src/live/styleDraft.ts 가 부른다). 상태는 안 바꾼다.
  * 같은 PC 출력 창 = BroadcastChannel 즉시, 인터넷 송출이면 보기 기기에도(publishPreview — 묶어서 보냄).
  */
+/** 같은 PC 송출 창 닫기 요청(BroadcastChannel — 컨트롤러를 새로고침해 창 참조가 없어도 닫힘) */
+export function requestCloseOutput() {
+  hub?.send({ type: 'close-output' })
+}
+
 export function sendStylePreview(style: OutputStyle | null, until?: number) {
   if (role.value !== 'host' || !hub) return
   // 수정본은 Vue 반응형(Proxy) — BroadcastChannel(postMessage)은 Proxy 를 복사하지 못해 조용히 실패하므로 일반 객체로

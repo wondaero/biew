@@ -48,10 +48,16 @@ if (state.value) hub.mark(state.value)
 function connect(c: string): SyncHub {
   return new SyncHub([new BroadcastChannelTransport(`biew-live:${c}`)], (s) => { state.value = s; preview.onState(s) }, (m) => {
     if (m.type === 'switch-channel' && m.code !== code) switchTo(m.code)
+    else if (m.type === 'close-output') closeSelf()
     else if (m.type === 'video-file') putVideo(m.id, m.blob, m.name)
     else if (m.type === 'video-cmd') applyVideoCmd(m.id, m.cmd)
     else preview.onMessage(m)
   })
+}
+/** 컨트롤러 [송출 창 닫기]: 전체화면을 풀고 창을 닫는다. 스크립트로 연 창이 아니면 브라우저가 막아 그대로 남음(컨트롤러가 살아 있음 신호로 알아챔) */
+function closeSelf() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  window.close()
 }
 /** 화면은 그대로, 연결만 새 채널로(주소도 바꿔 두어 새로고침해도 새 채널로 복구) */
 function switchTo(next: string) {

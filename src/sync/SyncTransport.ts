@@ -33,6 +33,8 @@ export type SyncMessage =
    * video-file: 컨트롤러 → 출력 창, 파일 자체(Blob). video-need: 출력 창 → 컨트롤러, 그 영상 파일을 (다시) 보내 달라.
    * video-cmd: 컨트롤러 → 출력 창, 재생 조작. video-status: 출력 창 → 컨트롤러, 재생 상태(0.5초마다·바뀔 때).
    */
+  /** 컨트롤러 [송출 창 닫기] → 같은 PC 송출 창이 스스로 닫음(스크립트로 연 창만 닫힘 — 아니면 계속 살아 있음 신호를 보내 실패를 알림) */
+  | { type: 'close-output' }
   | { type: 'video-file'; id: string; name: string; blob: Blob }
   | { type: 'video-need'; id: string }
   | { type: 'video-cmd'; id: string; cmd: 'play' | 'pause' | 'restart' }
