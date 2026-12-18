@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 곡 추가/수정/삭제. 빈 줄 = 슬라이드 구분.
+ * 곡 추가/수정/삭제. 빈 줄 두 개 = 슬라이드 구분, 빈 줄 하나 = 장 안의 빈 줄(shared/slidesText.ts).
  * 오른쪽에 현재 출력 스타일 그대로 슬라이드 미리보기.
  * 저장·삭제는 언제나 이 기기에만(인터넷·로그인 불필요) — DB 에는 곡 목록의 [⬆ 업로드]로 올린다(2026-11-19 사용자 결정).
  */
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
             <input ref="titleInput" v-model="title" placeholder="예: 001 곡 제목" />
           </label>
           <label class="grow">
-            <span>가사 <small>빈 줄로 슬라이드를 나눕니다 · <span class="desk-word">오른쪽</span><span class="mob-word">아래</span> 미리보기를 누르면 해당 위치로 이동</small></span>
+            <span>가사 <small>빈 줄 두 개(엔터 3번)로 슬라이드를 나눕니다 · 빈 줄 하나는 장 안의 빈 줄 · <span class="desk-word">오른쪽</span><span class="mob-word">아래</span> 미리보기를 누르면 해당 위치로 이동</small></span>
             <textarea
               ref="ta"
               v-model="text"

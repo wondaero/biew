@@ -11,7 +11,7 @@ const normSlide = (s: string) =>
   s.normalize('NFC').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).join('\n').trim()
 
 /** 가사 비교 키: 이 값이 === 이면 가사가 같다 */
-export const lyricsKey = (slides: string[]) => slides.map(normSlide).filter(Boolean).join('\n\n')
+export const lyricsKey = (slides: string[]) => slides.map(normSlide).filter(Boolean).join('\n\u0000\n') // 장 구분은 글에 없는 문자로 — 장 안 빈 줄(2026-12-18)과 섞이지 않게
 
 export interface Duplicates<T> { sameLyrics: T[]; sameTitle: T[] }
 

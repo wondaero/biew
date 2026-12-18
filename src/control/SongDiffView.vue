@@ -37,7 +37,7 @@ const whole = computed(() => props.b ?? props.a)
     </template>
     <template v-else-if="whole">
       <p class="row"><b>{{ whole.title }}</b> · {{ whole.slides.length }}장</p>
-      <pre :class="{ gone: !b }">{{ whole.slides.join('\n\n') }}</pre>
+      <pre :class="{ gone: !b }">{{ whole.slides.join('\n\n\n') }}</pre>
     </template>
   </div>
 </template>

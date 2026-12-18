@@ -127,13 +127,13 @@ try {
     await page.click('.dialog footer button.primary')
     await page.waitForSelector('.dialog', { hidden: true, timeout: 5000 })
   }
-  await editSong(`${tag} Alpha`, 'Lorem ipsum alpha one FIXED\n\nLorem ipsum alpha two')
-  await editSong(`${tag} Beta`, 'Sed do beta one MINE\n\nSed do beta two')
+  await editSong(`${tag} Alpha`, 'Lorem ipsum alpha one FIXED\n\n\nLorem ipsum alpha two')
+  await editSong(`${tag} Beta`, 'Sed do beta one MINE\n\n\nSed do beta two')
   // 새 곡: Alpha 의 '원래' 가사와 같음 → 서버 곡과 가사 중복
   await page.click('.srch button.new')
   await page.waitForSelector('.dialog textarea')
   await page.type('.dialog input', `${tag} Gamma`)
-  await page.$eval('.dialog textarea', (e) => { e.value = 'Lorem ipsum alpha one\n\nLorem ipsum alpha two'; e.dispatchEvent(new Event('input')) })
+  await page.$eval('.dialog textarea', (e) => { e.value = 'Lorem ipsum alpha one\n\n\nLorem ipsum alpha two'; e.dispatchEvent(new Event('input')) })
   await page.click('.dialog footer button.primary')
   await page.waitForSelector('.dialog', { hidden: true, timeout: 5000 })
   check('오프라인 저장 → 업로드 배지 3', await until(async () => (await text('.srch .sync .upload .cnt')) === '3'))

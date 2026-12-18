@@ -34,7 +34,7 @@ npx supabase@2 projects api-keys --project-ref bgfkodbfgjhsauwqhviq -o json | no
 shared/            브라우저·Node 공용 순수 TS
   types.ts         Song, SetlistItem, OutputStyle, LiveState, isNewer/nextVersion
   gcg/parse.ts     .gcg 파서 — **글 상자 모델**(2026-12-13 다시 짬, 1069곡 실제 구조로 확인 — 규칙은 parse.ts 머리 주석): 한 상자 = [표식 FF FF FF(48B 앞)][u32 글자 수 N][글자 단위 N-1 — 10B 레코드 + 새 서식이면 서식 묶음]. 글자 수로 검증하므로 추측 없음. **한 화면 = 한 장**(상자 사이 < `PAGE_GAP` 2KB 면 같은 화면 → 줄바꿈으로 이어 한 장, 사용자 결정 — 화면 사이는 미리보기 그림 약 22KB). 장 끝 공백으로 오른쪽에 민 줄(출처·작사 메모)은 가사에서 뺌(`notes`). 예전 파서(`legacy`, doc/gcg_parse.py)는 첫 글자·글자마다 서식 장·장 안 서식 변경·짧은 장을 놓쳤음 — import 가 DB 대조용으로만 씀. `orphans`(상자 밖 한글 글자 레코드) = 0 이 정상(1069곡 모두 0), 0 이 아니면 import 요약 "⚠ 확인 필요" → 그 파일로 보완. 반영은 `npm run import -- <폴더> --only-fixed`(앱에서 고친 곡은 안 덮음)
-  slidesText.ts    편집기 텍스트 ↔ 슬라이드(빈 줄 = 구분)
+  slidesText.ts    편집기 텍스트 ↔ 슬라이드(**빈 줄 두 개(엔터 3번) = 구분, 빈 줄 하나 = 장 안의 빈 줄** — 2026-12-18 사용자 결정, 예: 성경 "장절 / 빈 줄 / 본문" 한 장. 곡·장 편집기 공용. txt 가져오기만 예전 규칙 `textToSlidesByBlank`(바깥 txt 는 빈 줄 하나로 나눔). 저장된 곡은 장 배열이라 그대로)
   songCompare.ts   곡 중복 판정(가사 === / 제목 ===, 보이지 않는 차이만 통일)
   outputStyle.ts   normalizeStyle(출력 설정 정규화·예전 값 이전 — 상태·저장된 설정·가져온 파일 공용)
 scripts/           import.ts, create-staff.ts, make-fixture.ts

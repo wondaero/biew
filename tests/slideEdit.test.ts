@@ -5,9 +5,9 @@ describe('parseSlideEdit', () => {
   it('줄 끝 공백·앞뒤 빈 줄·CRLF 정리 → 한 장', () => {
     expect(parseSlideEdit('\r\nLorem  \r\nipsum\n\n')).toEqual(['Lorem\nipsum'])
   })
-  it('빈 줄 = 나누기(공백만 있는 줄도)', () => {
-    expect(parseSlideEdit('Lorem\n\nipsum')).toEqual(['Lorem', 'ipsum'])
-    expect(parseSlideEdit('Lorem\n  \nipsum\n\n\nSed')).toEqual(['Lorem', 'ipsum', 'Sed'])
+  it('빈 줄 두 개 = 나누기(공백만 있는 줄도), 하나 = 장 안 빈 줄', () => {
+    expect(parseSlideEdit('Lorem\n\nipsum')).toEqual(['Lorem\n\nipsum'])
+    expect(parseSlideEdit('Lorem\n  \n\t\nipsum\n\n\nSed')).toEqual(['Lorem', 'ipsum', 'Sed'])
   })
   it('빈 글은 null', () => {
     expect(parseSlideEdit('  \n ')).toBeNull()

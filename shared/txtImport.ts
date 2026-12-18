@@ -1,11 +1,11 @@
 /**
  * 로컬 txt 가져오기(2026-12-13 사용자 결정 — 다른 교회도 쓸 수 있게, DB 없이 PC 의 텍스트 파일로 가사).
  *  - 여러 파일을 한 번에 → 파일 이름 자연 정렬 순서로 **선곡에만** 붙는다(곡 목록엔 저장 안 함).
- *  - 곡 이름 = 파일 이름(.txt 뺌), 장 = 빈 줄로 나눔(곡 편집기와 같은 규칙 textToSlides).
+ *  - 곡 이름 = 파일 이름(.txt 뺌), 장 = 빈 줄 하나로 나눔(바깥 txt 의 흔한 방식 — 곡 편집기는 2026-12-18 부터 빈 줄 둘, textToSlidesByBlank).
  *  - 인코딩: UTF-8(BOM 무시), 아니면 EUC-KR/CP949(윈도우 메모장 옛 저장 방식).
  *  - 선곡 항목 songId = `file:<id>` — 곡 목록에 없다는 표시. 제목 줄 [곡 목록에 저장]으로 새 곡 등록하면 그 곡 id 로 바뀜.
  */
-import { textToSlides } from './slidesText'
+import { textToSlidesByBlank } from './slidesText'
 import { naturalCompare } from './media'
 
 export const FILE_SONG_PREFIX = 'file:'
@@ -42,7 +42,7 @@ export function parseTxtFiles(files: readonly { name: string; bytes: Uint8Array 
   const sorted = [...files].sort((a, b) => naturalCompare(a.name, b.name))
   for (const f of sorted) {
     if (!/\.txt$/i.test(f.name)) { out.skipped.push(f.name); continue }
-    const slides = textToSlides(decodeText(f.bytes))
+    const slides = textToSlidesByBlank(decodeText(f.bytes))
     if (!slides.length) { out.empty.push(f.name); continue }
     out.songs.push({ name: f.name, title: fileTitle(f.name), slides })
   }

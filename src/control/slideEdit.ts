@@ -9,7 +9,7 @@
  */
 import { textToSlides } from '@shared/slidesText'
 
-/** 고친 글 → 장들(빈 줄 = 나누기, 곡 편집기와 같은 규칙). 비었으면 null */
+/** 고친 글 → 장들(빈 줄 두 개 = 나누기, 곡 편집기와 같은 규칙). 비었으면 null */
 export function parseSlideEdit(raw: string): string[] | null {
   const pieces = textToSlides(raw)
   return pieces.length ? pieces : null

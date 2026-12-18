@@ -69,7 +69,7 @@ try {
   check('같은 글 2장 체크 표시', (await p.$$eval('.se .chk', (ls) => ls.map((l) => l.textContent))).some((t) => t.includes('2장')))
   check('송출 중 안내', !!(await p.$('.se .air')))
   check('열린 동안 송출 단축키 막힘', await (async () => { await p.keyboard.press('ArrowRight'); return (await state(p)).slideIndex === 1 })())
-  await setText(p, 'Sed do\n\ntempor')
+  await setText(p, 'Sed do\n\n\ntempor')
   check('빈 줄 → "2장으로 나뉩니다" + 미리보기 2개', (await p.$eval('.se .split', (e) => e.textContent).catch(() => '')).includes('2장') && (await p.$$('.se .pvs .pv')).length === 2)
   await setText(p, '')
   check('빈 글 → 저장 막힘', await p.$eval('.se footer .primary', (b) => b.disabled) && !!(await p.$('.se .err')))
@@ -134,14 +134,14 @@ try {
   const saveSplit = async (j, txt, all = false) => { await cellEdit(p, 0, j); await p.waitForSelector('.se'); if (all) await p.$eval('.se .chk input', (e) => e.click()); await setText(p, txt); await p.click('.se footer .primary'); await sleep(400) }
   const onAirText = async () => { const x = await state(p); return x.setlist[x.itemIndex].slides[x.slideIndex] }
   const airBefore = await onAirText()
-  await saveSplit(0, 'Lorem A1\n\nLorem A2') // 송출 중(3장)보다 앞 → 4장으로
+  await saveSplit(0, 'Lorem A1\n\n\nLorem A2') // 송출 중(3장)보다 앞 → 4장으로
   s = await state(p)
   check('앞 장 나누기: 장 수 +1, 송출 번호 +1, 송출 글 그대로', real(s.setlist[0].slides).length === 5 && s.slideIndex === 3 && (await onAirText()) === airBefore, JSON.stringify({ n: real(s.setlist[0].slides).length, i: s.slideIndex }))
-  await saveSplit(3, 'Ut X1\n\nUt X2') // 송출 중인 장 자체 → 번호 그대로, 첫 장이 송출
+  await saveSplit(3, 'Ut X1\n\n\nUt X2') // 송출 중인 장 자체 → 번호 그대로, 첫 장이 송출
   s = await state(p)
   check('송출 중인 장 나누기: 번호 그대로, 나눈 첫 장이 송출', real(s.setlist[0].slides).length === 6 && s.slideIndex === 3 && (await onAirText()) === 'Ut X1')
   // 뒤 장(같은 글 2곳 — 송출 중보다 앞 1곳, 뒤 1곳) 모두 나누기
-  await saveSplit(5, 'S1\n\nS2', true)
+  await saveSplit(5, 'S1\n\n\nS2', true)
   s = await state(p)
   check('같은 글 모두 나누기: 앞쪽 1곳만큼 번호 밀림, 송출 글 그대로', real(s.setlist[0].slides).length === 8 && s.slideIndex === 4 && (await onAirText()) === 'Ut X1', JSON.stringify({ n: real(s.setlist[0].slides).length, i: s.slideIndex, sl: s.setlist[0].slides }))
   check('카드도 8장으로(+ 곡 끝 빈 장 카드)', (await p.$$('[data-item="0"] .cell:not(.end-cell)')).length === 8 && (await p.$$('[data-item="0"] .cell.end-cell')).length === 1)
@@ -209,7 +209,7 @@ try {
   s = await state(p)
   const liveAt = s.itemIndex === 0 ? s.slideIndex : null
   await cellMenu(p, 0, 0); await p.click('.more-menu .m-ins-before'); await p.waitForSelector('.se')
-  await setText(p, 'Lorem novum\n\nIpsum novum')
+  await setText(p, 'Lorem novum\n\n\nIpsum novum')
   await p.click('.se footer .primary'); await sleep(400)
   s = await state(p)
   check('앞에 추가: 빈 줄 = 2장이 1장 앞에', s.setlist[0].slides[0] === 'Lorem novum' && s.setlist[0].slides[1] === 'Ipsum novum' && s.setlist[0].slides[2] === before2[0]

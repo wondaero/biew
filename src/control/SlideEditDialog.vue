@@ -33,7 +33,7 @@ const text = ref(original)
 const sameAll = ref(false) // 기본 꺼짐(2026-11-26 사용자 결정 — 필요할 때 체크해서 같은 글 모두)
 const box = ref<HTMLTextAreaElement>()
 
-/** 고친 글 → 장들(빈 줄 = 나누기) */
+/** 고친 글 → 장들(빈 줄 두 개 = 나누기) */
 const pieces = computed(() => parseSlideEdit(text.value))
 const error = computed(() => (pieces.value || (props.insert && !text.value) ? '' : '글을 입력하세요')) // 새 장은 빈 칸으로 열리므로 처음엔 안 띄움
 const changed = computed(() => !!pieces.value && (pieces.value.length > 1 || pieces.value[0] !== original))
@@ -105,8 +105,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="body">
         <textarea ref="box" v-model="text" class="txt" rows="5" spellcheck="false" aria-label="슬라이드 글" />
         <p v-if="error" class="err">{{ error }}</p>
-        <p v-if="insert" class="hint">빈 줄을 넣으면 여러 장으로 나뉘어 들어갑니다.</p>
-        <p v-else class="hint">빈 줄을 넣으면 그 자리에서 장이 나뉩니다(뒤에 새 장 추가도 같은 방법).</p>
+        <p v-if="insert" class="hint">빈 줄 두 개(엔터 3번)를 넣으면 여러 장으로 나뉘어 들어갑니다. 빈 줄 하나는 장 안의 빈 줄.</p>
+        <p v-else class="hint">빈 줄 두 개(엔터 3번)를 넣으면 그 자리에서 장이 나뉩니다. 빈 줄 하나는 장 안의 빈 줄.</p>
         <p v-if="insert && pieces && pieces.length > 1" class="split">＋ {{ pieces.length }}장이 들어갑니다</p>
         <p v-else-if="pieces && pieces.length > 1" class="split">✂ {{ pieces.length }}장으로 나뉩니다{{ sameAll && same.length > 1 ? ` — 같은 글 ${same.length}곳 모두` : '' }}</p>
         <div class="pvs" :class="{ many: pieces && pieces.length > 1 }">

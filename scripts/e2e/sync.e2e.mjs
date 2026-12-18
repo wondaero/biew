@@ -50,7 +50,7 @@ try {
 
   // 2) 평소 저장·삭제 = 이 기기만
   await openSong('Alpha')
-  await p.$eval('.dialog textarea', (e) => { e.value = 'Lorem Alpha one MINE\n\nLorem Alpha two'; e.dispatchEvent(new Event('input')) })
+  await p.$eval('.dialog textarea', (e) => { e.value = 'Lorem Alpha one MINE\n\n\nLorem Alpha two'; e.dispatchEvent(new Event('input')) })
   await p.click('.dialog footer button.primary'); await p.waitForSelector('.dialog textarea', { hidden: true })
   await openSong('Gamma')
   await p.click('.dialog footer button.del'); await p.waitForSelector('.dialog textarea', { hidden: true })
