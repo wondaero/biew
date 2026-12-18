@@ -52,7 +52,7 @@ async function onPick() {
 </script>
 
 <template>
-  <button class="vi-open" title="영상 파일을 선곡에 추가 — 로컬 송출 전용, 저장 안 함(새로고침하면 사라짐). 송출 후 [▶ 재생]" :aria-label="label" :disabled="busy" @click="input?.click()">{{ label.split(' ')[0] }}<span class="vi-word">{{ ' ' + (busy ? '확인 중…' : label.split(' ').slice(1).join(' ')) }}</span></button>
+  <button class="vi-open" title="영상 파일을 선곡에 추가 — 이 PC 에서만 재생, 저장·업로드 안 함(새로고침하면 사라짐). 송출 후 이 PC 에서 [▶ 재생]" :aria-label="label" :disabled="busy" @click="input?.click()">{{ label.split(' ')[0] }}<span class="vi-word">{{ ' ' + (busy ? '확인 중…' : label.split(' ').slice(1).join(' ')) }}</span></button>
   <input ref="input" class="vi-file" type="file" multiple accept="video/*,.mp4,.webm,.mov,.m4v" @change="onPick" />
   <Teleport to="body">
     <p v-if="notice" class="vi-notice" :class="{ warn: notice.warn }" role="status">{{ notice.text }}</p>

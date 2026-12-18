@@ -39,7 +39,7 @@ const playing = computed(() => !!st.value?.playing)
       <p v-else-if="!outputOn" class="note">송출 창이 없습니다 — 영상은 송출 창에서 소리와 함께 재생됩니다</p>
       <p v-else-if="st?.blocked" class="note bad">⚠ 브라우저가 소리를 막아 소리 없이 재생 중 — 송출 창을 한 번 클릭하세요</p>
     </template>
-    <p v-else class="note bad">🎬 영상 파일이 없습니다(새로고침하면 사라짐) — 선곡에서 빼고 다시 넣으세요</p>
+    <p v-else class="note bad">🎬 이 PC 에 영상 파일이 없습니다 — 영상은 넣은 PC 에서만 재생되고 새로고침하면 사라집니다(선곡에서 빼고 다시 넣으세요)</p>
   </div>
 </template>
 

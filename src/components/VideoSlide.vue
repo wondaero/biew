@@ -9,6 +9,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { videos, videoCmd, videoStatus, isOutputWindow, outputLink, outputGesture } from '@/media/video'
 import { onStage } from '@/lib/stage'
+import { useLive } from '@/live/liveStore'
 
 const props = defineProps<{ id: string; live?: boolean }>()
 const el = ref<HTMLVideoElement>()
@@ -81,6 +82,9 @@ onBeforeUnmount(() => {
   clearInterval(needTimer); clearInterval(tick)
   if (master.value) outputLink.report?.({ id: props.id, playing: false, t: 0, dur: 0, ended: false, blocked: false })
 })
+/** 영상 파일을 가질 수 있는 기기(송출 PC 컨트롤러)인지 — 리모컨·보기 기기는 파일이 없는 게 정상(넣은 PC 에서만 재생) */
+const liveCtx = useLive()
+const hostHere = computed(() => liveCtx.role.value === 'host' && liveCtx.channelCode.value !== null)
 </script>
 
 <template>
@@ -98,7 +102,8 @@ onBeforeUnmount(() => {
       @ended="report"
       @seeked="report"
     />
-    <p v-else-if="!onStage" class="missing">🎬 영상 없음<small>새로고침하면 사라집니다 — 선곡에서 빼고 다시 넣으세요</small></p>
+    <p v-else-if="!onStage && hostHere" class="missing">🎬 이 PC 에 영상 파일 없음<small>영상은 넣은 PC 에서만 재생되고 새로고침하면 사라집니다 — 선곡에서 빼고 다시 넣으세요</small></p>
+    <p v-else-if="!onStage" class="missing away">🎬 영상<small>방송실 PC 에서 재생</small></p>
   </div>
 </template>
 
@@ -107,4 +112,5 @@ onBeforeUnmount(() => {
 video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .missing { margin: 0; display: grid; gap: 4px; text-align: center; color: #888; font: 600 6cqh system-ui, sans-serif; }
 .missing small { font-size: 3.4cqh; font-weight: 400; }
+.missing.away { color: #aaa; }
 </style>
