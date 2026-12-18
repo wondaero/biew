@@ -11,7 +11,7 @@ import { useRoute } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import * as api from '@/channel/api'
 import { startHostSync, stopHostSync, publishHost, publishStylePreview, startRemote, stopRemote, sendRemote, remoteRejected, hostRevoked } from '@/channel/sync'
-import { openHost, openRemote, closeChannel, adoptState, takeOverState, wipeLocal, useLive } from '@/live/liveStore'
+import { openHost, openRemote, closeChannel, adoptState, takeOverState, wipeLocal, useLive, videoCommand } from '@/live/liveStore'
 import { loadHost, saveHost, saveVisit, isHostDirty, forgetChannelLocal } from '@/live/persistence'
 import { requireLogin } from '@/lib/loginPrompt'
 import ControlView from './ControlView.vue'
@@ -66,7 +66,7 @@ function enterHost(c: string, t: string, serverState: unknown) {
   setMediaSource({ code: c, kind: 'host', variant: 'full', persist: true })
   // 끊긴 동안 이 PC 에서 바꾼 게 있으면(서버에 못 올림) 여기서 서버 것을 따르지 않는다 — 다시 연결될 때 비교해서 맞춤(channel/sync.ts)
   if (!isHostDirty(c)) adoptState(serverState)
-  startHostSync(c, { getState: () => JSON.parse(JSON.stringify(live.state)), adopt: adoptState, takeOver: takeOverState })
+  startHostSync(c, { getState: () => JSON.parse(JSON.stringify(live.state)), adopt: adoptState, takeOver: takeOverState, videoCommand })
   phase.value = 'ready'
 }
 

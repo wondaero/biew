@@ -76,7 +76,9 @@ let tick: number | undefined
 onMounted(() => {
   askFile()
   needTimer = window.setInterval(askFile, 2000)
-  tick = window.setInterval(() => { const v = el.value; if (v && !v.paused) report() }, 500)
+  // 재생 중 0.5초, 멈춤 2초마다 보고(멈춰 있어도 '송출 창에 파일 있음'이 인터넷 송출의 다른 기기에 계속 전달되게)
+  let idle = 0
+  tick = window.setInterval(() => { const v = el.value; if (v && (!v.paused || ++idle % 4 === 0)) report() }, 500)
 })
 onBeforeUnmount(() => {
   clearInterval(needTimer); clearInterval(tick)

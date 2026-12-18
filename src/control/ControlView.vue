@@ -316,7 +316,7 @@ onBeforeUnmount(() => {
           <button title="새 곡 등록(오프라인이면 PC 에 저장)" @click="openSearch(true)">+ 새 곡</button>
         </div>
         <div class="side-actions desk-only"><MediaImport label="🖼 PDF·그림 추가" /><TxtImport label="📄 txt 가져오기" /></div>
-        <div v-if="isHost" class="side-actions desk-only"><VideoImport :label="isLocalMode ? '🎬 영상 추가 (이번만)' : '🎬 영상 추가 (이 PC만)'" /></div>
+        <div v-if="isHost" class="side-actions desk-only"><VideoImport :label="isLocalMode ? '🎬 영상 추가 (이번만)' : '🎬 영상 추가 (이 PC만)'" :need-output="!isLocalMode && !outputOn" /></div>
         <p v-if="!narrow && !lib.count.value" class="side-hint">저장된 곡이 없습니다 — <b>곡 목록</b>에서 로그인해 곡을 받으세요.</p>
         <div class="set-wrap" :class="{ open: sheet === 'set' }">
           <div class="sheet-head" :class="{ many: isLocalMode }">

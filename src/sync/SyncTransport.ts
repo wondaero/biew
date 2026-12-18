@@ -35,6 +35,8 @@ export type SyncMessage =
    */
   /** 컨트롤러 [송출 창 닫기] → 같은 PC 송출 창이 스스로 닫음(스크립트로 연 창만 닫힘 — 아니면 계속 살아 있음 신호를 보내 실패를 알림) */
   | { type: 'close-output' }
+  /** 인터넷 송출(2026-12-18): 리모컨·다른 PC → 영상 파일을 가진 PC 에 재생 조작(control 주소). 받은 PC 는 지금 송출 중인 영상일 때만 따른다 */
+  | { type: 'video-remote'; id: string; cmd: 'play' | 'pause' | 'restart' }
   | { type: 'video-file'; id: string; name: string; blob: Blob }
   | { type: 'video-need'; id: string }
   | { type: 'video-cmd'; id: string; cmd: 'play' | 'pause' | 'restart' }

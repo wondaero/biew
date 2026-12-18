@@ -23,6 +23,8 @@ import { sameContent, describeDiff } from '@shared/stateDiff'
 import * as api from './api'
 import { hostMediaStart, hostMediaStop, hostMediaKick, hostMediaReconnect } from './mediaSync'
 import { bumpMedia } from '@/media/media'
+import { videos, videoStatus, type VideoCmd } from '@/media/video'
+import { acceptVideoRemote, parseVideoStatus, forwardGate } from './videoNet'
 
 export type Link = 'off' | 'connecting' | 'live' | 'error'
 export const hostLink = ref<Link>('off')
@@ -150,7 +152,11 @@ async function connectHost() {
   })
   // 알림은 '바뀌었다'는 신호로만 — 실제 상태는 서버에서 읽는다
   // recheck = 메인이 비밀번호를 바꿈 → 이 기기(서브)의 권한도 바로 확인(없어졌으면 fetchNow 가 onRejected)
-  ctl.subscribe((m) => { if (m.type === 'state' || m.type === 'recheck') void fetchNow() })
+  ctl.subscribe((m) => {
+    if (m.type === 'state' || m.type === 'recheck') void fetchNow()
+    else if (m.type === 'video-remote') hostVideoRemote(m.id, m.cmd)
+    else if (m.type === 'video-status') netVideoStatus(m)
+  })
   hostMediaReconnect() // 그림: 서버 목록부터 다시 읽고 빠진 것 올리기(그림이 없으면 아무것도 안 함)
 
   // 상태 맞추기(2026-11-30 사용자 결정 — 둘 다 바꿨을 때만 묻는다):
@@ -291,10 +297,18 @@ const onOnline = () => { if (hostCode && !hostDeleted.value && !hostRevoked.valu
 const onOffline = () => { if (hostCode) hostLink.value = 'error' }
 // 로그인하면 이 PC 의 호스트 토큰을 새로 받아 다시 연결
 
-export function startHostSync(code: string, opts: { getState: () => LiveState; adopt: (s: unknown) => void; takeOver: (s: LiveState) => void }) {
+export function startHostSync(code: string, opts: { getState: () => LiveState; adopt: (s: unknown) => void; takeOver: (s: LiveState) => void; videoCommand?: (id: string, cmd: VideoCmd) => void }) {
   stopHostSync()
   hostCode = code
   getState = opts.getState
+  onVideoCmd = opts.videoCommand ?? null
+  // 이 PC 송출 창이 보낸 영상 상태 → 리모컨·다른 PC 에(재생 중 표시·시간). 상태가 바뀌면 바로, 같은 상태면 1초에 한 번까지
+  // (송출 창은 재생 중 0.5초·멈춤 2초마다 보고 — 멈춰 있어도 '파일 있는 PC 가 연결됨'이 계속 전달된다)
+  const gate = forwardGate()
+  stopVideoFwd = watch(videoStatus, (s) => {
+    if (!s || !videos.has(s.id) || !gate(s, Date.now())) return
+    ctl?.send({ type: 'video-status', id: s.id, playing: s.playing, t: s.t, dur: s.dur, ended: s.ended, blocked: s.blocked })
+  })
   adopt = opts.adopt
   takeOver = opts.takeOver
   // 서버 확인 전(오프라인 포함)에도 이 기기의 역할대로 그린다 — 서브가 메인 화면(비밀번호 관리)을 보지 않게
@@ -314,6 +328,31 @@ export function startHostSync(code: string, opts: { getState: () => LiveState; a
 
 /** 주소가 바뀐 뒤(이 PC 에서 쫓아내기·보기 비밀번호 변경) 바로 다시 연결 */
 export function reconnectHost() { void connectHost() }
+
+// ── 영상 장(인터넷 송출, 2026-12-18 사용자 결정) ───────────
+// 영상 파일은 넣은 PC 에만(서버에 안 올림). 재생·일시정지·처음부터는 리모컨 이상 누구나 → control 주소로 신호,
+// 파일을 가진 PC 가 지금 송출 중인 영상일 때만 자기 송출 창에서 실행. 상태는 그 PC 가 다시 알려 모두가 "재생 중 0:42 / 3:10" 을 본다.
+let onVideoCmd: ((id: string, cmd: VideoCmd) => void) | null = null
+let stopVideoFwd: (() => void) | null = null
+const hasVideo = (id: string) => videos.has(id)
+
+/** 리모컨·다른 PC 의 재생 신호 — 이 PC 에 파일이 있고 지금 송출 중인 영상일 때만. 막 장을 옮긴 직후(서버 상태를 아직 못 받음)면 읽은 뒤 한 번 더 확인 */
+function hostVideoRemote(id: unknown, cmd: unknown, retry = true) {
+  if (acceptVideoRemote(getState?.(), id, cmd, hasVideo)) { onVideoCmd?.(id as string, cmd); return }
+  if (retry && typeof id === 'string' && hasVideo(id)) { void fetchNow(); window.setTimeout(() => hostVideoRemote(id, cmd, false), 800) }
+}
+
+/** 다른 PC 가 알린 영상 상태(이 기기에 그 파일이 없을 때만 — 있으면 내 송출 창이 원본) */
+function netVideoStatus(m: unknown) {
+  const s = parseVideoStatus(m, hasVideo)
+  if (s) videoStatus.value = { ...s, at: Date.now() }
+}
+
+/** 이 기기에 파일이 없는 영상의 재생 조작 → 파일을 가진 PC 로(호스트 PC·리모컨 모두) */
+export function sendVideoRemote(id: string, cmd: VideoCmd) {
+  const m: SyncMessage = { type: 'video-remote', id, cmd }
+  ctl?.send(m); rCtl?.send(m)
+}
 
 /** liveStore 가 PC 조작으로 상태가 바뀔 때마다 호출 */
 export function publishHost(s: LiveState) {
@@ -360,6 +399,7 @@ export function stopHostSync() {
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
   hostMediaStop()
+  stopVideoFwd?.(); stopVideoFwd = null; onVideoCmd = null
   closeHostTransports()
   hostCode = null; getState = null; adopt = null; takeOver = null; queued = null; pushing = false
   hostConflict.value = null
@@ -417,6 +457,7 @@ export function startRemote(code: string, join: api.Join, onState: (s: LiveState
     if (m.type === 'state' && isLiveState(m.state)) onState(normalizeLive(m.state))
     else if (m.type === 'media-ready') bumpMedia() // 호스트가 그림을 올림 → 없던 그림 다시 받기
     else if (m.type === 'recheck') void catchUp() // 메인이 비밀번호를 바꿈 → 바로 확인(권한이 없어졌으면 비밀번호 화면)
+    else if (m.type === 'video-status') netVideoStatus(m) // 영상을 가진 PC 의 재생 상태
   })
   if (join.viewTopic) rView = new SupabaseRealtimeTransport(supabase, join.viewTopic, { sendOnly: true })
   catchTimer = window.setInterval(() => void catchUp(), 30000)
