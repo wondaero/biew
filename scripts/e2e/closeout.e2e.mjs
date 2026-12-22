@@ -50,6 +50,20 @@ try {
   check('새로고침 뒤에도 [송출 창 닫기] 보임', await until(() => p.$('.close-out'), 8000))
   await p.click('.close-out')
   check('새로고침 뒤에도 닫힘(창 참조 없이)', await until(async () => !(await outOpen()), 5000))
+
+  // 팝업 차단 회귀(2026-12-22): 두 번째 모니터 정보가 늦게 오거나(권한 묻는 창) 안 와도, 버튼은 기다림 없이 바로 창을 연다.
+  // 예전 코드는 그 정보를 기다린 뒤 열어서, 늦으면 '누른 직후'가 지나 브라우저가 팝업으로 막았음
+  const q = await browser.newPage()
+  q.on('dialog', (d) => d.accept())
+  await q.setViewport({ width: 1400, height: 900 })
+  await q.evaluateOnNewDocument(() => { window.getScreenDetails = () => new Promise(() => {}) }) // 영영 안 옴
+  await q.goto(BASE + '/local', { waitUntil: 'networkidle0' })
+  await q.waitForSelector('.cell .card')
+  const t0 = Date.now()
+  const tgt = browser.waitForTarget((t) => t.url().includes('/output/LOCAL'), { timeout: 3000 }).catch(() => null)
+  await q.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '송출 창 열기').click())
+  const got = await tgt
+  check('모니터 정보가 안 와도 송출 창이 바로 열림(1초 안)', !!got && Date.now() - t0 < 1000, got ? `${Date.now() - t0}ms` : '안 열림')
 } catch (e) { fail++; console.log('✖ 중단:', e.message) }
 finally { await browser.close(); await server.stop() }
 console.log(`${fail ? '✖' : '✔'} ${pass} 통과 / ${fail} 실패`)

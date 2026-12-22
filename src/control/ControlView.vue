@@ -6,7 +6,7 @@ import { hostLink, hostRevoked, hostDeleted, hostRole, remoteLink, hostConflict,
 import { forgetToken } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
-import { openOutputWindow, openStageWindow, closeOutputWindow, closeStageWindow, stageWindowOpen } from './outputWindow'
+import { openOutputWindow, openStageWindow, closeOutputWindow, closeStageWindow, stageWindowOpen, prepareOutputPlacement } from './outputWindow'
 import { openGuide } from '@/lib/guide'
 import { isMobileOS } from '@/lib/device'
 import { useHotkeys } from './useHotkeys'
@@ -62,8 +62,8 @@ const link = computed(() => (isHost.value ? hostLink.value : remoteLink.value))
 /** 이 기기의 역할(위 줄 표시) — 메인·서브·리모컨. 로컬 송출엔 없음 */
 const roleLabel = computed(() => (isLocalMode.value ? null : !isHost.value ? '리모컨' : hostRole.value === 'sub' ? '서브' : '메인'))
 /** 리모컨 PC: 송출 창 = 보기 화면을 새 창으로(인터넷을 거침 — 끊기면 멈춤) */
-async function startStage() {
-  const r = await openStageWindow(code.value)
+function startStage() {
+  const r = openStageWindow(code.value) // 기다림 없이 바로(팝업 차단 방지)
   say(r.message)
 }
 const gridRef = ref<InstanceType<typeof SlideGrid>>()
@@ -97,7 +97,7 @@ function say(msg: string, ms = 7000) {
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => { toast.value = null }, ms)
 }
-async function startOutput() {
+function startOutput() {
   // 폰·태블릿은 출력 창이 새 탭으로 열려 컨트롤러와 동시에 못 쓰고, HDMI 는 보통 미러링이라 가사만 내보낼 수 없다.
   // 판정이 틀릴 수 있으므로(DeX 등) 막지 않고 확인만
   if (isMobileOS() && !confirm(
@@ -106,7 +106,7 @@ async function startOutput() {
     + '· 프로젝터에 연결해도 보통 이 화면 전체가 그대로 나옵니다(미러링).\n\n'
     + '송출은 PC 에서 하고, 폰·태블릿은 인터넷 송출의 리모컨으로 쓰는 것을 권합니다.\n그래도 출력 창을 열까요?',
   )) return
-  const r = await openOutputWindow(code.value)
+  const r = openOutputWindow(code.value) // 기다림 없이 바로 — 앞에 await 를 두면 브라우저가 팝업으로 막음
   say(r.message)
 }
 
@@ -211,6 +211,9 @@ watch(
 
 onMounted(() => {
   document.title = `${isHost.value ? '컨트롤러' : '리모컨'} — Biew`
+  // 두 번째 모니터 자리를 미리(권한이 있을 때만, 묻지 않음) — 송출 창 버튼이 기다림 없이 바로 열게
+  void prepareOutputPlacement()
+  window.addEventListener('focus', onFocusPrepare)
   if (isHost.value) {
     // DB 와 비교만(숫자 배지). 받는 건 곡 목록의 [⬇ 다운로드]로. 처음 쓰는 기기(빈 상태)는 로그인돼 있으면 전체를 바로 받음
     loadCache().then(() => checkRemote())
@@ -219,8 +222,10 @@ onMounted(() => {
     window.addEventListener('beforeunload', onBeforeUnload)
   }
 })
+function onFocusPrepare() { void prepareOutputPlacement() } // 모니터를 꽂거나 뺐을 수 있음
 onBeforeUnmount(() => {
   clearInterval(tick)
+  window.removeEventListener('focus', onFocusPrepare)
   window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
