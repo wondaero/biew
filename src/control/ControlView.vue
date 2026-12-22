@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useLive, requestCloseOutput } from '@/live/liveStore'
 import { hostLink, hostRevoked, hostDeleted, hostRole, remoteLink, hostConflict, resolveConflict } from '@/channel/sync'
-import { forgetToken } from '@/channel/api'
+import { forgetToken, viewPath } from '@/channel/api'
 import { LOCAL_CODE, forgetVisit } from '@/live/persistence'
 import { loadCache, checkRemote, useLibrary } from '@/library/library'
 import { openOutputWindow, openStageWindow, closeOutputWindow, closeStageWindow, stageWindowOpen, prepareOutputPlacement } from './outputWindow'
@@ -100,6 +100,8 @@ function afterOpen(r: { ok: boolean; message: string }, kind: 'output' | 'stage'
   toast.value = null
   blocked.value = { kind, tries: (blocked.value?.kind === kind ? blocked.value.tries : 0) + 1 }
 }
+/** 팝업 없이 직접 여는 주소(새 창에 입력) — 메인·서브 = 송출 창, 리모컨 PC = 보기 화면 */
+const blockedUrl = computed(() => `${location.host}${blocked.value?.kind === 'stage' ? `${viewPath(code.value)}?out=1` : `/output/${code.value}`}`)
 function retryOpen() {
   if (blocked.value?.kind === 'stage') startStage()
   else startOutput(true)
@@ -282,7 +284,14 @@ onBeforeUnmount(() => {
     <div v-if="toast" class="toast" @click="toast = null">{{ toast }}</div>
     <section v-if="blocked" class="pop-blocked" role="alert">
       <p v-if="blocked.tries < 2"><b>브라우저가 송출 창을 막았습니다.</b> 아래 버튼을 누르면 열립니다.</p>
-      <p v-else><b>이 브라우저에서 이 사이트의 팝업이 '허용 안 함'으로 설정돼 있습니다.</b> 주소창 <b>왼쪽</b> 아이콘(주소 바로 앞) → <b>사이트 설정</b> → <b>팝업 및 리디렉션</b>을 <b>허용</b>으로 바꾼 뒤 다시 누르세요. (같은 화면의 <b>창 관리</b>도 허용하면 송출 창이 두 번째 모니터에 바로 뜹니다)</p>
+      <template v-else>
+        <p><b>이 브라우저가 계속 막고 있습니다.</b> 원인은 보통 둘 중 하나입니다.</p>
+        <ol class="pb-causes">
+          <li><b>크롬 확장 프로그램</b>(광고·팝업 차단 등 — 시크릿 창에선 열리면 거의 이것): 주소창에 <code>chrome://extensions</code> → 그 확장을 끄거나 이 사이트를 예외로</li>
+          <li><b>사이트 팝업 설정</b>: 주소창 <b>왼쪽</b> 아이콘 → <b>사이트 설정</b> → <b>팝업 및 리디렉션</b> = <b>허용</b></li>
+        </ol>
+        <p class="pb-now">지금 바로 송출해야 하면: 새 창(<b>Ctrl+N</b>)에 <code>{{ blockedUrl }}</code> 입력 → 빔 모니터로 옮기고 <b>F11</b></p>
+      </template>
       <div class="pb-btns">
         <button class="primary" @click="retryOpen">송출 창 열기</button>
         <button class="quiet" @click="blocked = null">닫기</button>
@@ -475,6 +484,10 @@ kbd { margin-left: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; colo
 .pop-blocked { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 43; width: min(520px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: #1f2840; font-size: 14px; }
 .pop-blocked p { margin: 0 0 8px; }
 .pop-blocked .pb-btns { display: flex; gap: 8px; }
+.pop-blocked .pb-causes { margin: 0 0 8px; padding-left: 20px; }
+.pop-blocked .pb-causes li { margin: 3px 0; }
+.pop-blocked code { padding: 0 4px; border-radius: 4px; background: #0e1424; user-select: all; overflow-wrap: anywhere; }
+.pop-blocked .pb-now { font-size: 13px; opacity: .9; }
 .toast {
   position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 20; max-width: 640px;
   padding: 10px 14px; border-radius: 8px; background: #2b3550; border: 1px solid var(--accent); cursor: pointer;
