@@ -79,7 +79,7 @@ try {
   await sleep(8000)
   check('알림 줄은 시간이 지나도 남아 있음', !!(await r.$('.pop-blocked')))
   await r.click('.pop-blocked button.primary')
-  check('두 번째도 막히면 "항상 허용" 안내', await until(async () => (await r.$eval('.pop-blocked', (e) => e.textContent)).includes('항상 허용')))
+  check('두 번째도 막히면 사이트 설정 안내', await until(async () => (await r.$eval('.pop-blocked', (e) => e.textContent)).includes('팝업 및 리디렉션')))
   const tgt2 = browser.waitForTarget((t) => t.url().includes('/output/LOCAL'), { timeout: 4000 }).catch(() => null)
   await r.click('.pop-blocked button.primary')
   check('알림 줄 버튼으로 송출 창 열림', !!(await tgt2))

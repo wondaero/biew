@@ -68,7 +68,7 @@ function placeLater(w: Window, known: boolean, ask: Promise<Spot | null> | null)
 const placedMsg = (placed: boolean) => placed
   ? '두 번째 모니터에 송출 창을 띄웠습니다. 송출 창을 한 번 클릭하면 전체화면이 됩니다.'
   : '새 창으로 열었습니다. 빔 모니터로 옮긴 뒤 창을 클릭하거나 F11 을 눌러 전체화면으로 바꿔 주세요.'
-const BLOCKED = '팝업이 차단되었습니다. 주소창의 팝업 차단 아이콘에서 허용해 주세요.'
+const BLOCKED = '팝업이 차단되었습니다. 주소창 왼쪽 아이콘 → 사이트 설정 → 팝업 및 리디렉션을 허용으로 바꿔 주세요.'
 
 /** 메인·서브 PC 의 송출 창(/output/<번호>) — 같은 PC 컨트롤러에서 직접 받아 인터넷이 끊겨도 계속. 다른 채널 창이 열려 있으면 이 채널로 바꾼다.
  *  **버튼 클릭에서 기다림 없이 바로 부를 것**(앞에 await 를 두면 팝업 차단) */

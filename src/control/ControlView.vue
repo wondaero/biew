@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
     <div v-if="toast" class="toast" @click="toast = null">{{ toast }}</div>
     <section v-if="blocked" class="pop-blocked" role="alert">
       <p v-if="blocked.tries < 2"><b>브라우저가 송출 창을 막았습니다.</b> 아래 버튼을 누르면 열립니다.</p>
-      <p v-else><b>아직도 막혀 있습니다.</b> 주소창 오른쪽의 팝업 차단 아이콘을 눌러 <b>항상 허용</b>을 고른 뒤 다시 누르세요.</p>
+      <p v-else><b>이 브라우저에서 이 사이트의 팝업이 '허용 안 함'으로 설정돼 있습니다.</b> 주소창 <b>왼쪽</b> 아이콘(주소 바로 앞) → <b>사이트 설정</b> → <b>팝업 및 리디렉션</b>을 <b>허용</b>으로 바꾼 뒤 다시 누르세요. (같은 화면의 <b>창 관리</b>도 허용하면 송출 창이 두 번째 모니터에 바로 뜹니다)</p>
       <div class="pb-btns">
         <button class="primary" @click="retryOpen">송출 창 열기</button>
         <button class="quiet" @click="blocked = null">닫기</button>
