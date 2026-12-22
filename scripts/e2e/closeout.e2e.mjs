@@ -64,6 +64,27 @@ try {
   await q.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === '송출 창 열기').click())
   const got = await tgt
   check('모니터 정보가 안 와도 송출 창이 바로 열림(1초 안)', !!got && Date.now() - t0 < 1000, got ? `${Date.now() - t0}ms` : '안 열림')
+  await q.close()
+  for (const x of await browser.pages()) if (x.url().includes('/output/LOCAL')) await x.close()
+
+  // 그래도 막혔을 때(2026-12-22 사용자 요청): 사라지는 토스트 대신 남는 알림 줄 + [송출 창 열기] — 그 버튼 = 새 클릭이라 열림
+  const r = await browser.newPage()
+  await r.setViewport({ width: 1400, height: 900 })
+  await r.evaluateOnNewDocument(() => { let n = 0; const o = window.open; window.open = function (...a) { return n++ < 2 ? null : o.apply(this, a) } }) // 두 번 막힘
+  await r.goto(BASE + '/local', { waitUntil: 'networkidle0' })
+  await r.waitForSelector('.cell .card')
+  const clickTop = () => r.evaluate(() => [...document.querySelectorAll('header button')].find((b) => b.textContent.trim() === '송출 창 열기').click())
+  await clickTop()
+  check('막히면 알림 줄(버튼 포함)이 뜨고 토스트는 없음', await until(() => r.$('.pop-blocked button.primary')) && !(await r.$('.toast')))
+  await sleep(8000)
+  check('알림 줄은 시간이 지나도 남아 있음', !!(await r.$('.pop-blocked')))
+  await r.click('.pop-blocked button.primary')
+  check('두 번째도 막히면 "항상 허용" 안내', await until(async () => (await r.$eval('.pop-blocked', (e) => e.textContent)).includes('항상 허용')))
+  const tgt2 = browser.waitForTarget((t) => t.url().includes('/output/LOCAL'), { timeout: 4000 }).catch(() => null)
+  await r.click('.pop-blocked button.primary')
+  check('알림 줄 버튼으로 송출 창 열림', !!(await tgt2))
+  await r.bringToFront()
+  check('열리면 알림 줄 사라짐', await until(async () => !(await r.$('.pop-blocked'))))
 } catch (e) { fail++; console.log('✖ 중단:', e.message) }
 finally { await browser.close(); await server.stop() }
 console.log(`${fail ? '✖' : '✔'} ${pass} 통과 / ${fail} 실패`)

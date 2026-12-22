@@ -150,6 +150,6 @@ supabase/migrations/  songs, channels(+ live_state·kick_remotes·public_channel
 - supabase-js 최신은 Node 22+ 필요(Node 20 에서 WebSocket 오류).
 - `crypto.randomUUID` 는 http(LAN IP)에서 없음 → `src/lib/uid.ts` 의 `uid()` 사용.
 - Window Management API(두 번째 모니터 배치)는 Chrome/Edge 전용. 전체화면은 출력 창 안에서 클릭 1번 필요.
-- **송출 창은 버튼 클릭에서 기다림(await) 없이 바로 `window.open`**(`outputWindow.ts`, 2026-12-22 겪음 — 예전엔 두 번째 모니터 정보(`getScreenDetails`)를 기다린 뒤 열어서, 늦거나 권한을 묻는 창이 뜨면 '누른 직후'가 지나 브라우저가 팝업으로 막음). 모니터 자리는 권한이 있을 때 컨트롤러를 열 때·창으로 돌아올 때 미리 알아 두고(`prepareOutputPlacement`, 묻지 않음), 모르면 보통 창으로 연 뒤 알게 되면 옮김. `e2e:closeout` 마지막 확인이 이 회귀를 잡음.
+- **송출 창은 버튼 클릭에서 기다림(await) 없이 바로 `window.open`**(`outputWindow.ts`, 2026-12-22 겪음 — 예전엔 두 번째 모니터 정보(`getScreenDetails`)를 기다린 뒤 열어서, 늦거나 권한을 묻는 창이 뜨면 '누른 직후'가 지나 브라우저가 팝업으로 막음). 모니터 자리는 권한이 있을 때 컨트롤러를 열 때·창으로 돌아올 때 미리 알아 두고(`prepareOutputPlacement`, 묻지 않음), 모르면 보통 창으로 연 뒤 알게 되면 옮김. 그래도 막히면(창이 null) 사라지는 토스트 대신 **남는 알림 줄 `.pop-blocked` + [송출 창 열기]**(2026-12-22 사용자 요청 — 그 버튼이 새 클릭이라 열림, 두 번째도 막히면 주소창 '항상 허용' 안내). 버튼 연결은 `@click="startOutput()"`(괄호 필수 — 없으면 클릭 이벤트가 retry 인자로 들어감). `e2e:closeout` 이 둘 다 잡음.
 - **화면 높이는 `100vh` 말고 `100dvh`**(옛 브라우저용으로 vh 줄을 먼저 두고 다음 줄에 dvh) — iPad·iPhone Safari 의 100vh 는 주소창·탭 줄이 숨었을 때 높이라, 보이는 화면보다 커서 팝업 아래 버튼이 잘림(겪음 2026-12-16 iPad 곡 목록 [닫기]).
 - Vercel SPA 새로고침 404 → `vercel.json` rewrite 로 해결됨.

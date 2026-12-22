@@ -64,7 +64,7 @@ const roleLabel = computed(() => (isLocalMode.value ? null : !isHost.value ? '�
 /** 리모컨 PC: 송출 창 = 보기 화면을 새 창으로(인터넷을 거침 — 끊기면 멈춤) */
 function startStage() {
   const r = openStageWindow(code.value) // 기다림 없이 바로(팝업 차단 방지)
-  say(r.message)
+  afterOpen(r, 'stage')
 }
 const gridRef = ref<InstanceType<typeof SlideGrid>>()
 const lib = useLibrary()
@@ -90,6 +90,20 @@ const outputOn = computed(() => live.outputSeenAt.value > 0 && now.value - live.
 /** 출력 창이 이 컨트롤러와 다른(옛) 버전인지 — 새 버전 적용은 그 창만 바뀌므로 출력 창은 옛 코드로 남을 수 있다(그림 장을 글자로 송출) */
 const outputStale = computed(() => outputOn.value && !!live.outputBuild.value && live.outputBuild.value !== __APP_BUILD__.commit)
 
+/**
+ * 송출 창이 막혔을 때(2026-12-22 사용자 요청): 금방 사라지는 토스트 대신 **남아 있는 알림 줄 + [송출 창 열기] 버튼**.
+ * 그 버튼을 누르는 것 자체가 새 클릭이라 브라우저가 창을 허용한다. 그래도 막히면(사이트 팝업을 '차단'으로 설정한 경우) 주소창에서 허용 안내.
+ */
+const blocked = ref<{ kind: 'output' | 'stage'; tries: number } | null>(null)
+function afterOpen(r: { ok: boolean; message: string }, kind: 'output' | 'stage') {
+  if (r.ok) { blocked.value = null; say(r.message); return }
+  toast.value = null
+  blocked.value = { kind, tries: (blocked.value?.kind === kind ? blocked.value.tries : 0) + 1 }
+}
+function retryOpen() {
+  if (blocked.value?.kind === 'stage') startStage()
+  else startOutput(true)
+}
 const toast = ref<string | null>(null)
 let toastTimer: number | undefined
 function say(msg: string, ms = 7000) {
@@ -97,17 +111,17 @@ function say(msg: string, ms = 7000) {
   clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => { toast.value = null }, ms)
 }
-function startOutput() {
+function startOutput(retry = false) {
   // 폰·태블릿은 출력 창이 새 탭으로 열려 컨트롤러와 동시에 못 쓰고, HDMI 는 보통 미러링이라 가사만 내보낼 수 없다.
   // 판정이 틀릴 수 있으므로(DeX 등) 막지 않고 확인만
-  if (isMobileOS() && !confirm(
+  if (!retry && isMobileOS() && !confirm(
     '이 기기(폰·태블릿)에서는 출력 창을 제대로 쓸 수 없을 가능성이 큽니다.\n'
     + '· 출력이 새 탭으로 열려 컨트롤러와 동시에 볼 수 없고, 뒤로 간 탭은 멈출 수 있습니다.\n'
     + '· 프로젝터에 연결해도 보통 이 화면 전체가 그대로 나옵니다(미러링).\n\n'
     + '송출은 PC 에서 하고, 폰·태블릿은 인터넷 송출의 리모컨으로 쓰는 것을 권합니다.\n그래도 출력 창을 열까요?',
   )) return
   const r = openOutputWindow(code.value) // 기다림 없이 바로 — 앞에 await 를 두면 브라우저가 팝업으로 막음
-  say(r.message)
+  afterOpen(r, 'output')
 }
 
 /**
@@ -252,7 +266,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-if="isHost">
         <span class="conn desk-only" :class="{ on: outputOn }" :title="outputOn ? '송출 창 연결됨' : '송출 창 없음'"><span class="conn-word">{{ outputOn ? '송출 창 연결됨' : '송출 창 없음' }}</span></span>
-        <button class="primary desk-only open-out" title="빔·ATEM 으로 나갈 송출 창을 엽니다(이 PC 에서 직접 — 인터넷이 끊겨도 계속)" @click="startOutput">송출 창 열기</button>
+        <button class="primary desk-only open-out" title="빔·ATEM 으로 나갈 송출 창을 엽니다(이 PC 에서 직접 — 인터넷이 끊겨도 계속)" @click="startOutput()">송출 창 열기</button>
         <button v-if="outputOn" class="danger-line desk-only close-out" title="송출 창을 닫습니다(확인 후) — 빔에 바탕화면이 보이게 됩니다" @click="closeOutput"><span class="out-word">송출 </span>창 닫기</button>
         <button v-if="!isLocalMode" class="share" :class="link" title="채널 번호 · QR · 접속 관리" @click="showChannel = !showChannel">📡 채널</button>
         <button class="desk-only quiet" title="단축키" @click="showHelp = !showHelp">?</button>
@@ -266,6 +280,14 @@ onBeforeUnmount(() => {
     </header>
 
     <div v-if="toast" class="toast" @click="toast = null">{{ toast }}</div>
+    <section v-if="blocked" class="pop-blocked" role="alert">
+      <p v-if="blocked.tries < 2"><b>브라우저가 송출 창을 막았습니다.</b> 아래 버튼을 누르면 열립니다.</p>
+      <p v-else><b>아직도 막혀 있습니다.</b> 주소창 오른쪽의 팝업 차단 아이콘을 눌러 <b>항상 허용</b>을 고른 뒤 다시 누르세요.</p>
+      <div class="pb-btns">
+        <button class="primary" @click="retryOpen">송출 창 열기</button>
+        <button class="quiet" @click="blocked = null">닫기</button>
+      </div>
+    </section>
     <p v-if="isHost && outputStale" class="out-stale" role="alert">송출 창이 이전 버전입니다 — 송출 창을 한 번 클릭하고 <b>F5(새로고침)</b> 하세요. 그대로 두면 그림 슬라이드가 글자로 나갈 수 있습니다.</p>
     <!-- 인터넷이 끊긴 동안 이 PC 와 다른 기기가 둘 다 바꿈(2026-11-30) — 팝업이 아니라 알림 줄: 송출 조작을 막지 않는다.
          고르기 전에 이 PC 에서 또 조작하면 이 PC 상태로 맞춰진다(sync.ts publishHost) -->
@@ -450,6 +472,9 @@ kbd { margin-left: 4px; padding: 0 4px; font: 11px ui-monospace, monospace; colo
 .control.remote .side :deep(.monitors) { max-width: 520px; width: 100%; margin: 0 auto; }
 .control.remote .side :deep(.screen) { max-height: 32dvh; margin: 0 auto; }
 
+.pop-blocked { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 43; width: min(520px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: #1f2840; font-size: 14px; }
+.pop-blocked p { margin: 0 0 8px; }
+.pop-blocked .pb-btns { display: flex; gap: 8px; }
 .toast {
   position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 20; max-width: 640px;
   padding: 10px 14px; border-radius: 8px; background: #2b3550; border: 1px solid var(--accent); cursor: pointer;
