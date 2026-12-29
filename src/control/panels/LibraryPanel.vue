@@ -10,6 +10,7 @@ import UploadDialog from '../UploadDialog.vue'
 import DownloadDialog from '../DownloadDialog.vue'
 import { dbNotice } from '@/library/db'
 import { canAutoFocus } from '@/lib/device'
+import { createTapGuard } from '@/lib/tapGuard'
 
 const lib = useLibrary()
 const live = useLive()
@@ -22,10 +23,24 @@ watch(q, () => { sel.value = 0 })
 /** 추가 알림 — 곡 검색이 팝업이라 뒤의 선곡이 안 보이므로 '몇 번째로 들어갔는지' 잠깐 보여 준다 */
 const added = ref<string | null>(null)
 let addedTimer: number | undefined
+// 줄 누르기 = 선곡에 추가(2026-12-29 사용자 결정 — 예전엔 줄 = 편집, [+ 선곡] 버튼 = 추가). 잘못 들어가도 아래 줄 [되돌리기]가 있음.
+// 폰에서 목록을 밀다 들어가지 않게 tapGuard 로 '진짜 누르기'만 받는다
+const list = ref<HTMLElement | null>(null)
+const tap = createTapGuard(() => list.value)
+const flash = ref<string | null>(null)
+let flashTimer: number | undefined
+function onRow(i: number) {
+  if (!tap.accept()) return
+  sel.value = i
+  add(i)
+}
 function add(i = sel.value) {
   const h = hits.value[i]
   if (!h) return
   live.setlist.add(h.song)
+  flash.value = h.song.id
+  clearTimeout(flashTimer)
+  flashTimer = window.setTimeout(() => { flash.value = null }, 700)
   added.value = `"${h.song.title}" — 선곡 ${live.state.setlist.length}번째로 추가`
   clearTimeout(addedTimer)
   addedTimer = window.setTimeout(() => { added.value = null }, 2500)
@@ -115,19 +130,27 @@ defineExpose({
       @keydown="onKey"
     />
     <p v-if="added" class="added" role="status">✓ {{ added }}</p>
-    <ol class="hits">
+    <ol
+      ref="list"
+      class="hits"
+      @scroll.passive="tap.onScroll()"
+      @pointerdown="tap.onDown"
+      @pointermove="tap.onMove"
+      @pointercancel="tap.onCancel()"
+    >
       <li
         v-for="(h, i) in hits"
         :key="h.song.id"
-        :class="{ sel: i === sel }"
+        :class="{ sel: i === sel, flash: flash === h.song.id }"
+        title="눌러서 선곡에 추가"
         @mouseenter="sel = i"
-        @click="editing = h.song"
+        @click="onRow(i)"
       >
         <span class="title">{{ h.song.title }}</span>
         <span v-if="lib.localKind.value.get(h.song.id)" class="badge pc" title="PC 에만 있는 변경(아직 서버에 안 올라감)">PC</span>
         <span v-if="!h.inTitle" class="badge">가사</span>
         <span class="n">{{ h.song.slides.length }}</span>
-        <button class="add" title="선곡에 추가 (Enter)" @click.stop="add(i)">+ 선곡</button>
+        <button class="edit" title="곡 보기·수정(곡 편집기)" @click.stop="editing = h.song" @pointerdown.stop>✎ 수정</button>
       </li>
       <!-- 이 기기 곡을 불러오는 동안(앱을 막 연 직후)은 "결과 없음" 대신 — 곡이 없다고 오해하지 않게 -->
       <li v-if="q && !hits.length" class="empty">{{ syncStatus === 'loading' ? '곡 불러오는 중…' : '결과 없음' }}</li>
@@ -143,8 +166,8 @@ defineExpose({
 header .h { display: flex; align-items: center; gap: 6px; }
 header h2 { margin: 0; font-size: 14px; flex: 1; }
 .new { font-size: 14px; white-space: nowrap; }
-/* 곡 누르기 = 보기·수정(편집기), 선곡 추가는 오른쪽 버튼으로만(사용자 결정 2026-11-19 — 잘못 눌러 선곡에 들어가지 않게). Enter 는 그대로 추가(키보드 빠른 길) */
-.add { font-size: 14px; white-space: nowrap; }
+/* 줄 누르기 = 선곡 추가(2026-12-29 — 예전 11-19 결정 '줄 = 편집'을 바꿈. 되돌리기가 생겨서), 오른쪽 [✎ 수정] = 편집기. Enter 도 추가 */
+.edit { font-size: 14px; white-space: nowrap; }
 header small { color: var(--muted); font-weight: normal; margin-left: 4px; }
 .sync { display: flex; gap: 6px; margin-top: 6px; }
 .sync button { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; }
@@ -161,7 +184,10 @@ header small { color: var(--muted); font-weight: normal; margin-left: 4px; }
 .search { width: 100%; }
 .hits { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
 .hits li { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+.hits li { min-height: 44px; user-select: none; -webkit-tap-highlight-color: transparent; transition: background-color .25s; }
 .hits li.sel { background: var(--panel-2); }
+@media (hover: none) { .hits li.sel { background: none; } }
+.hits li.flash { background: var(--live-bg) !important; box-shadow: inset 3px 0 0 var(--live); transition: none; }
 .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #3a3a46; color: #bbb; }
 .badge.pc { background: #5a4a1e; color: #f5d27a; }

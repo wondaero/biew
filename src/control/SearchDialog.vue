@@ -18,7 +18,7 @@ const live = useLive()
 const lib = ref<InstanceType<typeof LibraryPanel>>()
 
 /**
- * 아래 줄(2026-11-26 사용자 요청 — 다 넣고 결국 위 ✕ 로 닫아야 해서): 곡은 지금처럼 [+ 선곡] 즉시 들어가고,
+ * 아래 줄(2026-11-26 사용자 요청 — 다 넣고 결국 위 ✕ 로 닫아야 해서): 곡은 지금처럼 누르면(줄 누르기·Enter) 즉시 들어가고,
  * 아래에 '이번에 추가 N곡 [되돌리기] [완료]'. [적용]/[취소] 방식(눌러야 들어감)은 쓰지 않음 — 예배 중 한 단계 늘고,
  * ✕·Esc·뒤로가기로 닫을 때 넣은 곡이 사라질지 애매해서. 되돌리기 = 이 창을 연 동안 선곡에 새로 들어온 것만 뺀다.
  */
@@ -78,7 +78,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <div class="srch m-full" role="dialog" aria-modal="true" aria-label="곡 목록">
       <header>
         <h2>곡 목록</h2>
-        <small class="keys">곡 누르기 = 보기·수정 · [+ 선곡] 또는 Enter = 선곡에 추가 · Esc = 지우기/닫기</small>
+        <small class="keys">곡 누르기 또는 Enter = 선곡에 추가 · [✎ 수정] = 보기·수정 · Esc = 지우기/닫기</small>
         <span class="spacer" />
         <small class="cnt">선곡 {{ live.state.setlist.length }}곡</small>
         <button class="x" title="닫기 (Esc)" @click="requestClose">✕</button>

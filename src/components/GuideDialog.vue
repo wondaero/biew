@@ -127,7 +127,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         <template v-else-if="cur === 'prep'">
           <ol class="steps">
             <li><b>곡 받기</b> — <template v-if="mobile">곡 목록 <span class="k">⬇ 다운로드</span></template><template v-else>홈 <span class="k">⬇ 곡 다운로드</span></template>(로그인 필요 · 처음 한 번, 이후엔 바뀐 곡만).</li>
-            <li><b>선곡</b> — 컨트롤러 <span class="k">🔍 곡 목록</span><template v-if="!mobile">(<kbd>/</kbd>)</template>에서 검색 → <span class="k">+ 선곡</span><template v-if="!mobile"> 또는 <kbd>Enter</kbd></template>. 곡 이름을 누르면 보기·수정입니다. 다 넣었으면 <span class="k">완료</span>.</li>
+            <li><b>선곡</b> — 컨트롤러 <span class="k">🔍 곡 목록</span><template v-if="!mobile">(<kbd>/</kbd>)</template>에서 검색 → 곡을 누르면<template v-if="!mobile">(또는 <kbd>Enter</kbd>)</template> 선곡에 들어갑니다. 보기·수정은 오른쪽 <span class="k">✎ 수정</span>. 다 넣었으면 <span class="k">완료</span>.</li>
             <li v-if="!mobile"><b>송출 창</b> — <span class="k primary">송출 창 열기</span> → 빔 모니터에 뜬 창을 <b>한 번 클릭</b>하면 전체화면.</li>
             <li><b>모양</b> — 출력 설정(⚙)에서 글꼴·크기·여백을 고르고 <span class="k">적용</span>. 이름 붙여 보관해 두면 다음에 불러옵니다.</li>
             <li><b>PPT 자료</b> — <span class="k">🖼 PDF·그림 추가</span>. PowerPoint 는 "PDF 로 저장" 후 넣으세요.</li>

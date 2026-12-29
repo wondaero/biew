@@ -58,7 +58,7 @@ try {
   check('저장·삭제는 DB 그대로', JSON.stringify((await row(idA)).slides) === JSON.stringify(['Lorem Alpha one', 'Lorem Alpha two']) && !(await row(idC)).deleted_at)
   check('업로드 배지 2(수정 1·삭제 1)', (await badge('upload')) === 2)
   await search(`${tag} Gamma`); await sleep(300)
-  check('지운 곡은 이 기기 목록에서 사라짐', (await p.$$('.srch ol.hits li .add')).length === 0)
+  check('지운 곡은 이 기기 목록에서 사라짐', (await p.$$('.srch ol.hits li .edit')).length === 0)
 
   // 3) 다른 기기(관리자)가 DB 를 바꿈: Beta 수정, Delta 추가, Alpha 수정(충돌)
   await admin.from('songs').update({ slides: ['Lorem Beta one', 'Lorem Beta two SERVER'] }).eq('id', idB)
@@ -113,7 +113,7 @@ try {
   check('전체 받기 완료(목록 비고 Delta 받음)', await until(async () => (await p.$eval('[aria-label="다운로드"] .done', (e) => e.textContent).catch(() => '')).includes('전체'), 60000))
   await p.click('[aria-label="다운로드"] footer button:not(.primary)'); await sleep(300)
   await search(`${tag} Delta`); await sleep(300)
-  check('Delta 가 이 기기 목록에', (await p.$$('.srch ol.hits li .add')).length === 1)
+  check('Delta 가 이 기기 목록에', (await p.$$('.srch ol.hits li .edit')).length === 1)
   void idD
 } catch (e) { fail++; console.error('✖ 중단:', e.message) } finally {
   await admin.from('songs').update({ deleted_at: new Date().toISOString() }).like('title', `${tag}%`).is('deleted_at', null)

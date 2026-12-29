@@ -1,4 +1,4 @@
-// 곡 목록 아래 줄(2026-11-26): [+ 선곡]은 바로 들어가고, 아래에 "이번에 추가 N곡 [되돌리기] [완료]".
+// 곡 목록 아래 줄(2026-11-26): 곡 누르기는 바로 들어가고, 아래에 "이번에 추가 N곡 [되돌리기] [완료]".
 // 되돌리기 = 이 창을 연 동안 넣은 곡만 빼기(전부터 있던 곡은 그대로) · ✕/Esc 로 닫아도 넣은 곡은 남음 · 폰 280px 넘침 없음. Lorem 더미, 서버 안 씀.
 import puppeteer from 'puppeteer-core'
 import path from 'node:path'
@@ -27,7 +27,7 @@ async function open(p, w, h, mobile) {
   await p.goto(BASE + '/local', { waitUntil: 'networkidle0' })
   await p.waitForSelector('.cell .card')
 }
-const openList = async (p) => { await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('곡 목록'))?.click()); await p.waitForSelector('.srch'); await p.type('.srch input', 'a'); await until(async () => (await p.$$('.srch .add')).length >= 3) }
+const openList = async (p) => { await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('곡 목록'))?.click()); await p.waitForSelector('.srch'); await p.type('.srch input', 'a'); await until(async () => (await p.$$('.srch ol.hits li:not(.empty)')).length >= 3) }
 const foot = (p) => p.$eval('.srch-foot', (e) => e.textContent?.replace(/\s+/g, ' ').trim()).catch(() => '')
 
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true })
@@ -38,15 +38,15 @@ try {
   await open(p, 1400, 900, false)
   await openList(p)
   check('처음엔 "이번에 추가한 곡 없음" + [닫기]', (await foot(p)).includes('이번에 추가한 곡 없음') && (await p.$eval('.srch-foot .done', (e) => e.textContent?.trim())) === '닫기' && !(await p.$('.srch-foot .undo-added')))
-  await p.$$eval('.srch .add', (bs) => bs[0].click()); await sleep(300)
-  await p.$$eval('.srch .add', (bs) => bs[1].click()); await sleep(200)
-  check('[+ 선곡] 두 번 → 바로 선곡에(3곡)', (await state(p)).setlist.length === 3)
+  await p.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[0].click()); await sleep(300)
+  await p.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[1].click()); await sleep(200)
+  check('곡 누르기 두 번 → 바로 선곡에(3곡)', (await state(p)).setlist.length === 3)
   const addedTitles = (await state(p)).setlist.slice(1).map((x) => x.title) // 검색 결과 순서와 무관하게
   check('아래 줄 "이번에 추가 2곡" + 곡 이름 + [되돌리기][완료]', await until(async () => { const f = await foot(p); return f.includes('이번에 추가 2곡') && addedTitles.every((t) => f.includes(t)) }) && (await p.$eval('.srch-foot .done', (e) => e.textContent?.trim())) === '완료' && !!(await p.$('.srch-foot .undo-added')), await foot(p))
   await p.click('.srch-foot .undo-added')
   check('[되돌리기] → 확인창(곡 이름) 후 이번에 넣은 것만 빠짐, 전부터 있던 곡은 그대로', await until(async () => { const s = await state(p); return s.setlist.length === 1 && s.setlist[0].key === 'k0' }) && dialogs.some((m) => m.includes('2곡') && addedTitles.every((t) => m.includes(t))))
   check('되돌린 뒤 "이번에 추가한 곡 없음"', (await foot(p)).includes('이번에 추가한 곡 없음'))
-  await p.$$eval('.srch .add', (bs) => bs[2].click()); await sleep(200)
+  await p.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[2].click()); await sleep(200)
   // 넣은 곡이 있는데 ✕ → 묻기(2026-11-26 사용자 요청)
   await p.click('.srch .x')
   check('넣은 곡이 있으면 ✕ → "그대로 두고 닫기/빼고 닫기/계속 고르기" 묻기', await until(() => p.$('.srch .ask')) && (await p.$eval('.srch .ask', (e) => e.textContent)).includes('1곡'))
@@ -64,11 +64,11 @@ try {
   await p.click('.srch .x')
   check('넣은 곡이 없으면 ✕ → 묻지 않고 닫힘', await until(async () => !(await p.$('.srch'))))
   await openList(p)
-  await p.$$eval('.srch .add', (bs) => bs[0].click()); await sleep(200)
+  await p.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[0].click()); await sleep(200)
   await p.click('.srch-foot .done')
   check('[완료] → 묻지 않고 닫힘, 넣은 곡 남음', await until(async () => !(await p.$('.srch'))) && (await state(p)).setlist.length === 2)
   await openList(p)
-  await p.$$eval('.srch .add', (bs) => bs[1].click()); await sleep(200)
+  await p.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[1].click()); await sleep(200)
   await p.click('.srch .x'); await p.waitForSelector('.srch .ask')
   await p.click('.srch .ask-keep')
   check('[그대로 두고 닫기] → 넣은 곡 남음', await until(async () => !(await p.$('.srch'))) && (await state(p)).setlist.length === 3)
@@ -77,7 +77,7 @@ try {
   m.on('dialog', (d) => d.accept())
   await open(m, 280, 640, true)
   await openList(m)
-  await m.$$eval('.srch .add', (bs) => bs[0].click()); await sleep(300)
+  await m.$$eval('.srch ol.hits li:not(.empty)', (bs) => bs[0].click()); await sleep(300)
   const ov = await m.evaluate(() => [...document.querySelectorAll('.srch-foot, .srch-foot *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1) }).length)
   check('폰 280px: 아래 줄 넘침 없음', ov === 0, `${ov}개`)
   await m.screenshot({ path: path.join(OUT, 'addundo-280.png') })

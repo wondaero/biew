@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { applyZoomPolicy } from './lib/zoom'
 
 /**
  * 채널 구조: 채널 하나 = 번호 하나. 새 채널은 숫자 6자리, 예전 채널은 영문+숫자 6자(src/channel/api.ts).
@@ -49,6 +50,8 @@ function reloadOnce(path: string): boolean {
   location.assign(path)
   return true
 }
+// 화면마다 확대 정책(보기 화면만 손가락 확대 허용 — src/lib/zoom.ts)
+router.afterEach((to) => applyZoomPolicy(to.path))
 // 주의: 'vite:preloadError' 에서 preventDefault 하면 오류가 삼켜져 여기까지 오지 않는다 → 그 이벤트는 건드리지 않는다
 router.onError((err: unknown, to) => {
   if (CHUNK_ERR.test(String((err as Error)?.message ?? err))) reloadOnce(to.fullPath)

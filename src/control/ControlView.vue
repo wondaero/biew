@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
       <template v-if="isHost">
         <StyleSummary v-if="!narrow" @open="showStyle = true" />
         <div class="side-actions desk-only">
-          <button class="find" title="곡 목록 — 찾아서 [+ 선곡] 또는 Enter 로 추가 ( / )" @click="openSearch()">
+          <button class="find" title="곡 목록 — 찾아서 곡을 누르거나 Enter 로 추가 ( / )" @click="openSearch()">
             🔍 곡 목록 <kbd>/</kbd><b v-if="lib.remoteCount.value" class="badge down" title="DB 에서 바뀐 곡 — 다운로드로 받기">⬇{{ lib.remoteCount.value }}</b><b v-if="lib.pendingCount.value" class="badge" title="이 기기에서 바꾼 곡 — 업로드 대기">⬆{{ lib.pendingCount.value }}</b>
           </button>
           <button title="새 곡 등록(오프라인이면 PC 에 저장)" @click="openSearch(true)">+ 새 곡</button>
