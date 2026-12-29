@@ -24,7 +24,7 @@ try {
     await new Promise((res, rej) => {
       const r = indexedDB.open('biew', 4)
       r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('songs', { keyPath: 'id' }); d.createObjectStore('meta'); d.createObjectStore('pending', { keyPath: 'id' }); d.createObjectStore('media', { keyPath: 'id' }); d.createObjectStore('history', { keyPath: 'id' }).createIndex('scope', 'scope') }
-      r.onsuccess = () => { const t = r.result.transaction('songs', 'readwrite'); const now = new Date().toISOString(); for (let i = 0; i < 60; i++) t.objectStore('songs').put({ id: 'lib-' + i, title: `Lorem ${String(i).padStart(2, '0')}`, slides: ['Lorem ipsum', 'Sed do'], source_file: null, updated_at: now, deleted_at: null }); t.oncomplete = () => { r.result.close(); res() }; t.onerror = rej }
+      r.onsuccess = () => { const t = r.result.transaction('songs', 'readwrite'); const now = new Date().toISOString(); for (let i = 0; i < 60; i++) t.objectStore('songs').put({ id: 'lib-' + i, title: `Lorem ${String(i).padStart(2, '0')}`, slides: i % 2 ? ['Lorem ipsum', 'Sed do'] : ['.', 'Lorem ipsum'], source_file: null, updated_at: now, deleted_at: null }); t.oncomplete = () => { r.result.close(); res() }; t.onerror = rej }
       r.onerror = rej
     })
   })
@@ -44,6 +44,8 @@ try {
   const tapAt = async ({ x, y }, hold = 60) => { await touch('touchStart', x, y); await sleep(hold); await touch('touchEnd'); await sleep(250) }
   const scrollTop = () => m.$eval('.srch ol.hits', (e) => e.scrollTop)
 
+  const okRows = await m.$$eval('.srch ol.hits li', (ls) => ls.map((l) => !!l.querySelector('.badge.ok')))
+  check('검수 뱃지: 첫 장 "." 인 곡만(짝수 번호 곡)', okRows.length === 60 && okRows.every((v, i) => v === (i % 2 === 0)), okRows.slice(0, 6).join(','))
   check('목록이 스크롤 가능(60곡)', await m.$eval('.srch ol.hits', (e) => e.scrollHeight > e.clientHeight + 100))
   await tapAt(await rowPt(1))
   check('줄 탭 → 선곡에 추가', (await count(m)) === 1, String(await count(m)))

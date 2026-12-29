@@ -11,6 +11,7 @@ import DownloadDialog from '../DownloadDialog.vue'
 import { dbNotice } from '@/library/db'
 import { canAutoFocus } from '@/lib/device'
 import { createTapGuard } from '@/lib/tapGuard'
+import { isVerified } from '@shared/verified'
 
 const lib = useLibrary()
 const live = useLive()
@@ -147,6 +148,7 @@ defineExpose({
         @click="onRow(i)"
       >
         <span class="title">{{ h.song.title }}</span>
+        <span v-if="isVerified(h.song.slides)" class="badge ok" title="검수 완료(첫 장이 '.')">✓<span class="ok-t"> 검수</span></span>
         <span v-if="lib.localKind.value.get(h.song.id)" class="badge pc" title="PC 에만 있는 변경(아직 서버에 안 올라감)">PC</span>
         <span v-if="!h.inTitle" class="badge">가사</span>
         <span class="n">{{ h.song.slides.length }}</span>
@@ -191,6 +193,9 @@ header small { color: var(--muted); font-weight: normal; margin-left: 4px; }
 .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #3a3a46; color: #bbb; }
 .badge.pc { background: #5a4a1e; color: #f5d27a; }
+/* 검수 완료(첫 장 '.') — 송출 중 초록과 헷갈리지 않게 테두리만 초록 */
+.badge.ok { background: transparent; color: var(--live); border: 1px solid #2f6b45; font-size: 11px; white-space: nowrap; }
+@media (max-width: 400px) { .ok-t { display: none; } }
 .notice { margin: 6px 0 0; font-size: 12px; color: var(--warn); cursor: pointer; }
 .dbnotice { margin: 6px 0 0; font-size: 12px; color: var(--warn); }
 .n { font-size: 11px; color: var(--muted); }
